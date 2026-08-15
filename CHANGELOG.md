@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 1.0.1
+
+Correction seule, aucun changement de comportement.
+
+- **L'adresse du dépôt était fausse** dans `Cargo.toml` et dans la commande
+  `git clone` du README : elles pointaient vers l'ancien emplacement du projet.
+  Suivre le README ne clonait donc pas ce dépôt.
+
 ## 1.0.0
 
 Première version publiée. Jusqu'ici, VirtMix ne conservait que ses cibles — les
