@@ -1,0 +1,304 @@
+[
+ {
+  "id": 39,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.process.binary": "wireplumber",
+    "application.process.id": 2270,
+    "application.name": "WirePlumber"
+   }
+  }
+ },
+ {
+  "id": 41,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.process.binary": "pipewire",
+    "application.process.id": 2272,
+    "application.name": "pipewire"
+   }
+  }
+ },
+ {
+  "id": 42,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.process.binary": "pipewire",
+    "application.process.id": 2268,
+    "application.name": "pipewire"
+   }
+  }
+ },
+ {
+  "id": 43,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.process.binary": "pipewire",
+    "application.process.id": 2268,
+    "application.name": "pipewire"
+   }
+  }
+ },
+ {
+  "id": 40,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.process.binary": "pipewire",
+    "application.process.id": 2268,
+    "application.name": "pipewire"
+   }
+  }
+ },
+ {
+  "id": 45,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "playback.iD14_Stereo",
+    "node.description": "Audient iD14 Stereo",
+    "media.class": "Stream/Output/Audio",
+    "client.id": 42
+   }
+  }
+ },
+ {
+  "id": 46,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "iD14_Stereo",
+    "node.description": "Audient iD14 Stereo",
+    "media.class": "Audio/Sink",
+    "client.id": 42
+   }
+  }
+ },
+ {
+  "id": 44,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.process.binary": "pipewire",
+    "application.process.id": 2268,
+    "application.name": "pipewire"
+   }
+  }
+ },
+ {
+  "id": 49,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "playback.sink.jeux",
+    "node.description": "Jeux-Videos",
+    "media.class": "Stream/Output/Audio",
+    "client.id": 43
+   }
+  }
+ },
+ {
+  "id": 50,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "sink.jeux",
+    "node.description": "Jeux-Videos",
+    "media.class": "Audio/Sink",
+    "client.id": 43
+   }
+  }
+ },
+ {
+  "id": 52,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "playback.sink.discord",
+    "node.description": "Discord-Voix",
+    "media.class": "Stream/Output/Audio",
+    "client.id": 40
+   }
+  }
+ },
+ {
+  "id": 53,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "sink.discord",
+    "node.description": "Discord-Voix",
+    "media.class": "Audio/Sink",
+    "client.id": 40
+   }
+  }
+ },
+ {
+  "id": 47,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.process.binary": "pipewire",
+    "application.process.id": 2268,
+    "application.name": "pipewire"
+   }
+  }
+ },
+ {
+  "id": 54,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "playback.sink.musique",
+    "node.description": "Musique",
+    "media.class": "Stream/Output/Audio",
+    "client.id": 44
+   }
+  }
+ },
+ {
+  "id": 55,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "sink.musique",
+    "node.description": "Musique",
+    "media.class": "Audio/Sink",
+    "client.id": 44
+   }
+  }
+ },
+ {
+  "id": 59,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "playback.sink.systeme",
+    "node.description": "Systeme-Media",
+    "media.class": "Stream/Output/Audio",
+    "client.id": 47
+   }
+  }
+ },
+ {
+  "id": 60,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "sink.systeme",
+    "node.description": "Systeme-Media",
+    "media.class": "Audio/Sink",
+    "client.id": 47
+   }
+  }
+ },
+ {
+  "id": 70,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.process.binary": "wireplumber",
+    "application.process.id": 2270,
+    "application.name": "WirePlumber [export]"
+   }
+  }
+ },
+ {
+  "id": 88,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "alsa_output.usb-Audient_Audient_iD14-00.pro-output-0",
+    "node.description": "Audient iD14 Pro",
+    "media.class": "Audio/Sink",
+    "client.id": 70
+   }
+  }
+ },
+ {
+  "id": 90,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "alsa_output.platform-snd_aloop.0.analog-stereo",
+    "node.description": "Loopback Analog Stereo",
+    "media.class": "Audio/Sink",
+    "client.id": 70
+   }
+  }
+ },
+ {
+  "id": 51,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.process.binary": "pipewire",
+    "application.process.id": 719196,
+    "application.name": "pipewire"
+   }
+  }
+ },
+ {
+  "id": 58,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "fx.alsa_input.usb-Audient_Audient_iD14-00.pro-input-0",
+    "node.description": "fx.alsa_input.usb-Audient_Audient_iD14-00.pro-input-0",
+    "media.class": "Stream/Output/Audio",
+    "client.id": 51
+   }
+  }
+ },
+ {
+  "id": 209,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.process.binary": "pw-loopback",
+    "application.process.id": 753270,
+    "application.name": "pw-loopback"
+   }
+  }
+ },
+ {
+  "id": 298,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "playback.sink.essai-virtmix",
+    "node.description": "sink.essai-virtmix",
+    "media.class": "Stream/Output/Audio",
+    "client.id": 209
+   }
+  }
+ },
+ {
+  "id": 201,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "sink.essai-virtmix",
+    "node.description": "Essai",
+    "media.class": "Audio/Sink",
+    "client.id": 209
+   }
+  }
+ },
+ {
+  "id": 246,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "WEBRTC VoiceEngine",
+    "node.description": null,
+    "media.class": "Stream/Output/Audio",
+    "client.id": 173
+   }
+  }
+ }
+]

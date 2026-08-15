@@ -1,0 +1,74 @@
+// La fenetre qu'on voit a la place de l'application quand la machine ne fournit
+// pas de quoi la faire tourner.
+//
+// Elle existe pour une seule raison : une fenetre principale vide passe pour un
+// plantage. Nommer ce qui manque et la commande qui l'installe transforme un
+// "l'appli ne marche pas" en une minute de travail.
+
+import { Palette } from "theme.slint";
+import { FlatButton } from "widgets.slint";
+
+export component PreflightWindow inherits Window {
+    title: "VirtMix — prerequis manquants";
+    preferred-width: 620px;
+    preferred-height: 340px;
+    background: Palette.bg;
+
+    // Le texte complet, mis en forme par `preflight::Report::fatal_text`. La
+    // fenetre ne decide de rien : elle affiche le verdict.
+    in property <string> message;
+    callback quit();
+
+    VerticalLayout {
+        padding: 0px;
+        spacing: 0px;
+
+        Rectangle {
+            height: 52px;
+            background: Palette.panel;
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.bevel;
+            }
+            HorizontalLayout {
+                padding: 12px;
+                Text {
+                    text: "VirtMix — impossible de demarrer";
+                    color: Palette.text;
+                    font-size: 16px;
+                    font-weight: 800;
+                    letter-spacing: 1px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            background: Palette.well;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 14px;
+                Text {
+                    text: root.message;
+                    color: Palette.text;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    vertical-alignment: top;
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    alignment: end;
+                    FlatButton {
+                        width: 110px;
+                        height: 30px;
+                        primary: true;
+                        text: "FERMER";
+                        clicked => { root.quit(); }
+                    }
+                }
+            }
+        }
+    }
+}

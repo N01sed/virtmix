@@ -1,0 +1,71 @@
+// L'icône de la zone de notification.
+//
+// Fermer la fenêtre ne quitte plus VirtMix : la console se range ici, comme
+// Voicemeeter. C'est le menu de cette icône qui porte la vraie sortie.
+//
+// `SystemTrayIcon` est un composant de PREMIER NIVEAU : il n'a pas de fenêtre, il
+// ne peut pas être placé dans une, et il doit contenir exactement un `Menu`. Tant
+// qu'il est visible, il maintient la boucle d'événements en vie — c'est ce qui
+// permet à l'appli de survivre à la fermeture de sa fenêtre.
+
+export component TrayIcon inherits SystemTrayIcon {
+    icon: @image-url("../assets/icon-48.png");
+    tooltip: "VirtMix Console";
+    title: "VirtMix";
+
+    // Le menu est réactif : changer cette propriété reconstruit l'entrée
+    // correspondante. Rangé dans le tray, l'utilisateur ne voit plus le témoin de
+    // la carte CONFIGURATION — c'est donc ici qu'il doit le retrouver.
+    in property <bool> dirty;
+    // Lancement avec la session. Jamais activé tout seul : c'est une case à cocher,
+    // pas un automatisme.
+    in property <bool> autostart;
+
+    callback open();
+    callback save();
+    callback toggle-autostart();
+    callback quit();
+
+    // Clic gauche sur l'icône : rappeler la console, le geste attendu.
+    clicked => { root.open(); }
+
+    Menu {
+        MenuItem {
+            title: "Ouvrir VirtMix";
+            activated => { root.open(); }
+        }
+
+        MenuSeparator {}
+
+        // Quitter sans enregistrer perd les modifications : autant pouvoir
+        // enregistrer sans rouvrir la fenêtre, juste avant de fermer.
+        MenuItem {
+            title: root.dirty ? "Enregistrer la config" : "Config enregistrée";
+            enabled: root.dirty;
+            activated => { root.save(); }
+        }
+
+        MenuSeparator {}
+
+        // La case est DANS le libellé, et non via `checkable` : le backend Linux de
+        // Slint (ksni) ne construit que des entrées ordinaires, il ne transmet ni
+        // `checkable` ni `checked` au panneau. La case ne s'afficherait donc jamais.
+        // Même procédé que l'entrée d'enregistrement juste au-dessus.
+        //
+        // L'état vient de Rust, qui relit le fichier après coup : on n'affiche coché
+        // que s'il a réellement été écrit, jamais sur la seule foi du clic.
+        MenuItem {
+            title: root.autostart ? "☑ Démarrer avec la session"
+                                  : "☐ Démarrer avec la session";
+            activated => { root.toggle-autostart(); }
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            title: root.dirty ? "Fermer VirtMix (modifications non enregistrées)"
+                              : "Fermer VirtMix";
+            activated => { root.quit(); }
+        }
+    }
+}

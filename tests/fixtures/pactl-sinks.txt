@@ -1,0 +1,49 @@
+Sink #47
+	State: RUNNING
+	Name: iD14_Stereo
+	Description: Audient iD14 Stereo
+	Driver: PipeWire
+	Mute: no
+	Monitor Source: iD14_Stereo.monitor
+Sink #51
+	State: IDLE
+	Name: sink.jeux
+	Description: Jeux-Videos
+	Driver: PipeWire
+	Mute: no
+	Monitor Source: sink.jeux.monitor
+Sink #54
+	State: IDLE
+	Name: sink.discord
+	Description: Discord-Voix
+	Driver: PipeWire
+	Mute: no
+	Monitor Source: sink.discord.monitor
+Sink #56
+	State: IDLE
+	Name: sink.musique
+	Description: Musique
+	Driver: PipeWire
+	Mute: no
+	Monitor Source: sink.musique.monitor
+Sink #61
+	State: IDLE
+	Name: sink.systeme
+	Description: Systeme-Media
+	Driver: PipeWire
+	Mute: no
+	Monitor Source: sink.systeme.monitor
+Sink #93
+	State: RUNNING
+	Name: alsa_output.usb-Audient_Audient_iD14-00.pro-output-0
+	Description: Audient iD14 Pro
+	Driver: PipeWire
+	Mute: no
+	Monitor Source: alsa_output.usb-Audient_Audient_iD14-00.pro-output-0.monitor
+Sink #95
+	State: SUSPENDED
+	Name: alsa_output.platform-snd_aloop.0.analog-stereo
+	Description: Loopback Analog Stereo
+	Driver: PipeWire
+	Mute: no
+	Monitor Source: alsa_output.platform-snd_aloop.0.analog-stereo.monitor

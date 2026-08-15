@@ -1,0 +1,326 @@
+Sink Input #46
+	Driver: PipeWire
+	Owner Module: n/a
+	Client: n/a
+	Sink: 85
+	Sample Specification: float32le 2ch 48000Hz
+	Channel Map: aux0,aux1
+	Format: pcm, format.sample_format = "\"float32ne\""  format.rate = "48000"  format.channels = "2"  format.channel_map = "\"aux0,aux1\""
+	Corked: no
+	Mute: no
+	Volume: aux0: 65536 / 100% / 0.00 dB,   aux1: 65536 / 100% / 0.00 dB
+	        balance 0.00
+	Buffer Latency: 0 usec
+	Sink Latency: 0 usec
+	Resample method: PipeWire
+	Properties:
+		node.name = "playback.iD14_Stereo"
+		audio.position = "[ AUX0 AUX1 ]"
+		target.object = "alsa_output.usb-Audient_Audient_iD14-00.pro-output-0"
+		stream.dont-remix = "true"
+		node.passive = "true"
+		device.description = "Audient iD14 Stereo"
+		node.group = "loopback-2583-30"
+		node.link-group = "loopback-2583-30"
+		node.virtual = "true"
+		resample.prefill = "true"
+		resample.disable = "true"
+		media.name = "Audient iD14 Stereo output"
+		stream.is-live = "true"
+		node.want-driver = "true"
+		node.autoconnect = "true"
+		node.trigger = "true"
+		media.class = "Stream/Output/Audio"
+		port.group = "stream.0"
+		adapt.follower.spa-node = ""
+		object.register = "false"
+		factory.id = "19"
+		clock.quantum-limit = "8192"
+		node.loop.name = "data-loop.0"
+		library.name = "audioconvert/libspa-audioconvert"
+		client.id = "42"
+		object.id = "45"
+		object.serial = "46"
+		node.driver-id = "84"
+		module-stream-restore.id = "sink-input-by-media-name:Audient iD14 Stereo output"
+
+Sink Input #49
+	Driver: PipeWire
+	Owner Module: n/a
+	Client: n/a
+	Sink: 47
+	Sample Specification: float32le 2ch 48000Hz
+	Channel Map: front-left,front-right
+	Format: pcm, format.sample_format = "\"float32ne\""  format.rate = "48000"  format.channels = "2"  format.channel_map = "\"front-left,front-right\""
+	Corked: no
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+	        balance 0.00
+	Buffer Latency: 0 usec
+	Sink Latency: 0 usec
+	Resample method: PipeWire
+	Properties:
+		node.name = "playback.sink.jeux"
+		audio.position = "[ FL FR ]"
+		target.object = "iD14_Stereo"
+		stream.dont-remix = "true"
+		node.passive = "true"
+		device.description = "Jeux-Videos"
+		node.group = "loopback-2583-31"
+		node.link-group = "loopback-2583-31"
+		node.virtual = "true"
+		resample.prefill = "true"
+		resample.disable = "true"
+		media.name = "Jeux-Videos output"
+		stream.is-live = "true"
+		node.want-driver = "true"
+		node.autoconnect = "true"
+		node.trigger = "true"
+		media.class = "Stream/Output/Audio"
+		port.group = "stream.0"
+		adapt.follower.spa-node = ""
+		object.register = "false"
+		factory.id = "19"
+		clock.quantum-limit = "8192"
+		node.loop.name = "data-loop.0"
+		library.name = "audioconvert/libspa-audioconvert"
+		client.id = "43"
+		object.id = "48"
+		object.serial = "49"
+		node.driver-id = "84"
+		module-stream-restore.id = "sink-input-by-media-name:Jeux-Videos output"
+
+Sink Input #52
+	Driver: PipeWire
+	Owner Module: n/a
+	Client: n/a
+	Sink: 47
+	Sample Specification: float32le 2ch 48000Hz
+	Channel Map: front-left,front-right
+	Format: pcm, format.sample_format = "\"float32ne\""  format.rate = "48000"  format.channels = "2"  format.channel_map = "\"front-left,front-right\""
+	Corked: no
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+	        balance 0.00
+	Buffer Latency: 0 usec
+	Sink Latency: 0 usec
+	Resample method: PipeWire
+	Properties:
+		node.name = "playback.sink.discord"
+		audio.position = "[ FL FR ]"
+		target.object = "iD14_Stereo"
+		stream.dont-remix = "true"
+		node.passive = "true"
+		device.description = "Discord-Voix"
+		node.group = "loopback-2583-32"
+		node.link-group = "loopback-2583-32"
+		node.virtual = "true"
+		resample.prefill = "true"
+		resample.disable = "true"
+		media.name = "Discord-Voix output"
+		stream.is-live = "true"
+		node.want-driver = "true"
+		node.autoconnect = "true"
+		node.trigger = "true"
+		media.class = "Stream/Output/Audio"
+		port.group = "stream.0"
+		adapt.follower.spa-node = ""
+		object.register = "false"
+		factory.id = "19"
+		clock.quantum-limit = "8192"
+		node.loop.name = "data-loop.0"
+		library.name = "audioconvert/libspa-audioconvert"
+		client.id = "44"
+		object.id = "51"
+		object.serial = "52"
+		node.driver-id = "84"
+		module-stream-restore.id = "sink-input-by-media-name:Discord-Voix output"
+
+Sink Input #54
+	Driver: PipeWire
+	Owner Module: n/a
+	Client: n/a
+	Sink: 47
+	Sample Specification: float32le 2ch 48000Hz
+	Channel Map: front-left,front-right
+	Format: pcm, format.sample_format = "\"float32ne\""  format.rate = "48000"  format.channels = "2"  format.channel_map = "\"front-left,front-right\""
+	Corked: no
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+	        balance 0.00
+	Buffer Latency: 0 usec
+	Sink Latency: 0 usec
+	Resample method: PipeWire
+	Properties:
+		node.name = "playback.sink.musique"
+		audio.position = "[ FL FR ]"
+		target.object = "iD14_Stereo"
+		stream.dont-remix = "true"
+		node.passive = "true"
+		device.description = "Musique"
+		node.group = "loopback-2583-33"
+		node.link-group = "loopback-2583-33"
+		node.virtual = "true"
+		resample.prefill = "true"
+		resample.disable = "true"
+		media.name = "Musique output"
+		stream.is-live = "true"
+		node.want-driver = "true"
+		node.autoconnect = "true"
+		node.trigger = "true"
+		media.class = "Stream/Output/Audio"
+		port.group = "stream.0"
+		adapt.follower.spa-node = ""
+		object.register = "false"
+		factory.id = "19"
+		clock.quantum-limit = "8192"
+		node.loop.name = "data-loop.0"
+		library.name = "audioconvert/libspa-audioconvert"
+		client.id = "41"
+		object.id = "53"
+		object.serial = "54"
+		node.driver-id = "84"
+		module-stream-restore.id = "sink-input-by-media-name:Musique output"
+
+Sink Input #58
+	Driver: PipeWire
+	Owner Module: n/a
+	Client: n/a
+	Sink: 4294967295
+	Sample Specification: float32le 1ch 48000Hz
+	Channel Map: mono
+	Format: pcm, format.sample_format = "\"float32ne\""  format.rate = "48000"  format.channels = "1"  format.channel_map = "\"mono\""
+	Corked: no
+	Mute: no
+	Volume: mono: 65536 / 100% / 0.00 dB
+	        balance 0.00
+	Buffer Latency: 0 usec
+	Sink Latency: 0 usec
+	Resample method: PipeWire
+	Properties:
+		node.name = "fx.alsa_input.usb-Audient_Audient_iD14-00.pro-input-0"
+		node.autoconnect = "false"
+		audio.channels = "1"
+		device.description = "fx.alsa_input.usb-Audient_Audient_iD14-00.pro-input-0"
+		node.group = "filter-chain-2584-8"
+		node.link-group = "filter-chain-2584-8"
+		node.virtual = "true"
+		media.name = "fx.alsa_input.usb-Audient_Audient_iD14-00.pro-input-0"
+		resample.prefill = "true"
+		resample.disable = "true"
+		stream.is-live = "true"
+		node.want-driver = "true"
+		node.trigger = "true"
+		media.class = "Stream/Output/Audio"
+		port.group = "stream.0"
+		adapt.follower.spa-node = ""
+		object.register = "false"
+		factory.id = "7"
+		clock.quantum-limit = "8192"
+		node.loop.name = "data-loop.0"
+		library.name = "audioconvert/libspa-audioconvert"
+		client.id = "50"
+		object.id = "57"
+		object.serial = "58"
+		node.driver-id = "84"
+		module-stream-restore.id = "sink-input-by-media-name:fx.alsa_input.usb-Audient_Audient_iD14-00.pro-input-0"
+
+Sink Input #59
+	Driver: PipeWire
+	Owner Module: n/a
+	Client: n/a
+	Sink: 47
+	Sample Specification: float32le 2ch 48000Hz
+	Channel Map: front-left,front-right
+	Format: pcm, format.sample_format = "\"float32ne\""  format.rate = "48000"  format.channels = "2"  format.channel_map = "\"front-left,front-right\""
+	Corked: no
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+	        balance 0.00
+	Buffer Latency: 0 usec
+	Sink Latency: 0 usec
+	Resample method: PipeWire
+	Properties:
+		node.name = "playback.sink.systeme"
+		audio.position = "[ FL FR ]"
+		target.object = "iD14_Stereo"
+		stream.dont-remix = "true"
+		node.passive = "true"
+		device.description = "Systeme-Media"
+		node.group = "loopback-2583-34"
+		node.link-group = "loopback-2583-34"
+		node.virtual = "true"
+		resample.prefill = "true"
+		resample.disable = "true"
+		media.name = "Systeme-Media output"
+		stream.is-live = "true"
+		node.want-driver = "true"
+		node.autoconnect = "true"
+		node.trigger = "true"
+		media.class = "Stream/Output/Audio"
+		port.group = "stream.0"
+		adapt.follower.spa-node = ""
+		object.register = "false"
+		factory.id = "19"
+		clock.quantum-limit = "8192"
+		node.loop.name = "data-loop.0"
+		library.name = "audioconvert/libspa-audioconvert"
+		client.id = "47"
+		object.id = "58"
+		object.serial = "59"
+		node.driver-id = "84"
+		module-stream-restore.id = "sink-input-by-media-name:Systeme-Media output"
+
+Sink Input #173201
+	Driver: PipeWire
+	Owner Module: n/a
+	Client: 172956
+	Sink: 53
+	Sample Specification: s16le 2ch 48000Hz
+	Channel Map: front-left,front-right
+	Format: pcm, format.sample_format = "\"s16le\""  format.rate = "48000"  format.channels = "2"  format.channel_map = "\"front-left,front-right\""
+	Corked: no
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+	        balance 0.00
+	Buffer Latency: 0 usec
+	Sink Latency: 0 usec
+	Resample method: PipeWire
+	Properties:
+		client.api = "pipewire-pulse"
+		pulse.server.type = "unix"
+		application.name = "WEBRTC VoiceEngine"
+		application.process.id = "scrubbed"
+		application.process.user = "scrubbed"
+		application.process.host = "scrubbed"
+		application.process.binary = "Discord"
+		application.language = "en_GB.UTF-8"
+		window.x11.display = ":0.0"
+		application.process.machine_id = "scrubbed"
+		application.process.session_id = "scrubbed"
+		media.name = "playStream"
+		pulse.corked = "false"
+		node.rate = "1/48000"
+		node.latency = "360/48000"
+		target.object = "sink.discord"
+		stream.is-live = "true"
+		node.name = "WEBRTC VoiceEngine"
+		node.want-driver = "true"
+		node.autoconnect = "true"
+		media.class = "Stream/Output/Audio"
+		port.group = "stream.0"
+		adapt.follower.spa-node = ""
+		object.register = "false"
+		factory.id = "7"
+		clock.quantum-limit = "8192"
+		node.loop.name = "data-loop.0"
+		library.name = "audioconvert/libspa-audioconvert"
+		client.id = "240"
+		object.id = "242"
+		object.serial = "173201"
+		node.driver-id = "84"
+		pulse.attr.maxlength = "4194304"
+		pulse.attr.tlength = "4320"
+		pulse.attr.prebuf = "2884"
+		pulse.attr.minreq = "1440"
+		module-stream-restore.id = "sink-input-by-application-name:WEBRTC VoiceEngine"

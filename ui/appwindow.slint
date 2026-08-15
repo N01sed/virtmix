@@ -1,0 +1,676 @@
+// Fenetre principale : la rangee de strips, la barre du haut, le panneau moteur.
+//
+// C'est aussi le point d'entree compile par `build.rs` : les autres fenetres sont
+// re-exportees ici pour que `slint::include_modules!` les genere toutes.
+
+import { LineEdit, ScrollView, ComboBox } from "std-widgets.slint";
+import { Palette } from "theme.slint";
+import { FlatButton, SettingsCard } from "widgets.slint";
+import { StripView } from "strip.slint";
+import { MatrixPanel } from "matrix.slint";
+import { Strip, OutputSlot, MicSlot, MatrixRow } from "types.slint";
+
+export { GateWindow } from "gate.slint";
+export { PreflightWindow } from "preflight.slint";
+export { TrayIcon } from "tray.slint";
+export { Strip, OutputSlot, MicSlot, MatrixCell, MatrixRow } from "types.slint";
+
+export component AppWindow inherits Window {
+    title: "VirtMix Console";
+    preferred-width: 1360px;
+    preferred-height: 720px;
+    min-width: 720px;
+    min-height: 560px;
+    background: Palette.bg;
+
+    in property <[Strip]> strips;
+    in property <[float]> levels;
+    in-out property <string> new-bus-name;
+
+    // ---- Mode degrade : ce que cette machine ne sait pas faire ----
+    // Rempli par `preflight`. Le bandeau dit ce qui manque une fois pour toutes ;
+    // les trois booleens grisent les commandes concernees, pour qu'aucun bouton ne
+    // reste cliquable sans effet.
+    in property <string> warning;             // vide = rien a signaler
+    in property <bool> fx-available: true;
+    in property <bool> bus-available: true;
+    in property <bool> engine-tunable: true;
+    // true = le coeur natif ne repond plus (PipeWire arrete en cours de route).
+    // Contrairement aux trois precedents, celui-la peut apparaitre a tout moment :
+    // il est relu a chaque `sync`.
+    in property <bool> engine-down;
+
+    // ---- Sorties A1..An : les peripheriques reellement presents sur la machine ----
+    // Une seule liste de choix pour tous les emplacements, "— aucune —" en tete :
+    // chaque emplacement peut etre libere, y compris A1.
+    in property <[string]> output-options;
+    in property <[OutputSlot]> output-slots;
+    callback set-output(int, int);      // (emplacement, index dans output-options)
+
+    // ---- Micros virtuels B1..Bn : pas de peripherique a choisir, juste un nom ----
+    in property <[MicSlot]> mic-slots;
+    callback set-mic(int, string);      // (emplacement, nom demande)
+
+    // ---- Panneau moteur audio (echantillonnage / buffer / redemarrage) ----
+    in property <[string]> rate-options;
+    in property <int> rate-index;
+    in property <[string]> buffer-options;
+    in property <int> buffer-index;
+    in property <int> eff-rate;      // Hz effectifs (pour la latence affichee)
+    in property <int> eff-quantum;   // frames effectifs
+    property <bool> show-settings: false;
+    property <bool> confirm-full: false; // confirmation du redemarrage complet
+
+    // ---- Bus Mapper : applications (lignes) -> bus (colonnes) ----
+    // Affiche dans la colonne de droite du volet ⚙.
+    in property <[MatrixRow]> matrix-rows;
+    in property <[string]> matrix-cols;
+    in property <string> bus-status;   // création refusée : nom vide, ou bus déjà là
+    callback matrix-toggle(string, int, bool);
+
+    // ---- Configuration dure : le pupitre entier dans un fichier ----
+    // RIEN ne s'ecrit tout seul. ENREGISTRER est le seul geste qui touche la config
+    // de demarrage ; EXPORTER/IMPORTER travaillent sur des fichiers a part.
+    in-out property <string> profile-path;
+    in property <string> profile-status;   // compte rendu de la derniere action
+    in property <bool> profile-dirty;      // le pupitre differe de ce qui est enregistre
+    in property <bool> file-picker;        // zenity/kdialog present sur la machine
+    callback save-profile();
+    callback export-profile(string);
+    callback import-profile(string);
+    callback browse-profile(bool);         // true = enregistrer sous, false = ouvrir
+    property <bool> confirm-import: false; // un import remplace TOUT le pupitre
+    // Réglages conservés pour des périphériques absents (0 = rien à proposer).
+    in property <int> absent-strips;
+    callback purge-absent-strips();
+    property <bool> confirm-absent: false;
+
+    // ---- Menage : gates dont le micro n'existe plus ----
+    in property <int> orphan-gates;      // 0 = rien a nettoyer, bouton masque
+    callback purge-gates();
+    property <bool> confirm-purge: false;
+
+    callback set-rate(string);
+    callback set-quantum(string);
+    callback restart-engine();   // doux : WirePlumber seul
+    callback restart-full();     // complet : coupe toutes les applis
+
+    callback volume-changed(int, float);
+    callback mute-toggled(int, bool);
+    callback route-to-mic(int, string, bool);      // (emplacement B, bus, allume ?)
+    callback mic-send(int, string, bool);          // (emplacement B, micro, allume ?)
+    // Sorties : (emplacement, node-name, is-source, on)
+    callback route-to-output(int, string, bool, bool);
+    callback set-mic-channel(string, int);  // choisir le canal d'un micro : node-name, index
+    callback open-gate(string, string); // ouvre le popup Gate : node-name, nom affiche
+    callback create-bus(string);
+    callback remove-bus(string);
+    callback refresh();
+    // Rappeler la console : relancer VirtMix alors qu'il est deja range ne demarre
+    // pas une 2e instance, ca fait revenir celle-ci (cf. `instance.rs`).
+    callback show-requested();
+
+    // ---- Mise à jour de l'application ----
+    // Un pied de volet, et non une 6ᵉ carte : la rangée est déjà pleine à 1360 px,
+    // une carte de plus réduirait le Bus Mapper à rien.
+    in property <string> app-version;
+    in property <string> update-status;     // vide = pas encore vérifié
+    in property <bool> update-checking;
+    in property <bool> update-available;
+    callback check-update();
+    callback apply-update();
+
+    VerticalLayout {
+        padding: 0px;
+        spacing: 0px;
+
+        // ---- Barre du haut ----
+        Rectangle {
+            height: 52px;
+            background: Palette.panel;
+            border-width: 0px;
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.bevel;
+            }
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 8px;
+                Text {
+                    text: "VirtMix Console";
+                    color: Palette.text;
+                    font-size: 16px;
+                    font-weight: 800;
+                    letter-spacing: 1px;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                // La barre du haut ne porte plus que les deux commandes qui ne sont
+                // pas des reglages : ouvrir le volet, et relire. Creer un bus est un
+                // reglage — il vit dans ⚙, avec la matrice qui montre les bus.
+                FlatButton {
+                    width: 36px;
+                    text: "⚙";
+                    clicked => { root.show-settings = !root.show-settings; }
+                }
+                FlatButton {
+                    width: 36px;
+                    text: "⟳";
+                    clicked => { root.refresh(); }
+                }
+            }
+        }
+
+        // ---- Bandeau "moteur indisponible" ----
+        // Le cas ou l'ecran ment : les strips affiches sont ceux du dernier etat
+        // connu, et plus rien ne les met a jour. Passe avant le bandeau des
+        // prerequis, parce qu'il rend tout le reste secondaire.
+        if root.engine-down: Rectangle {
+            height: 30px;
+            background: Palette.accent-mute;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                Text {
+                    text: "⚠ PipeWire ne repond plus — l'affichage est fige. Relancer le service, puis VirtMix.";
+                    color: white;
+                    font-size: 12px;
+                    font-weight: 700;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // ---- Bandeau du mode degrade ----
+        // Toujours visible tant que le manque n'est pas comble : c'est la seule
+        // chose qui explique pourquoi une commande est grisee. Il disparait au
+        // prochain demarrage une fois le paquet installe.
+        if root.warning != "": Rectangle {
+            height: 30px;
+            background: Palette.strip-source;
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.bevel;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                Text {
+                    text: root.warning;
+                    color: Palette.text;
+                    font-size: 12px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // ---- Volet reglages (repliable via ⚙) ----
+        //
+        // Une rangee de cartes, pas une pile de lignes : sorties, micros et moteur
+        // sont trois sujets independants, ils tiennent cote a cote et laissent la
+        // place du Bus Mapper a droite. Empiles, ils faisaient un volet de plus de
+        // 500px qui repoussait les strips hors de la fenetre.
+        //
+        // Aucune hauteur n'est calculee ici : `vertical-stretch: 0` demande a la
+        // colonne principale de donner au volet ce que la plus haute carte reclame,
+        // et les strips prennent le reste.
+        if root.show-settings: Rectangle {
+            vertical-stretch: 0;
+            background: Palette.panel;
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.bevel;
+            }
+
+            VerticalLayout {
+            padding: 0px;
+            spacing: 0px;
+
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 10px;
+
+                // ---- Ou sort le son : les peripheriques presents sur CETTE machine ----
+                // Un emplacement peut rester sur "aucune" — les strips masquent
+                // alors le bouton correspondant.
+                SettingsCard {
+                    width: 280px;
+                    title: "SORTIES";
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        for slot[i] in root.output-slots: HorizontalLayout {
+                            height: 30px;
+                            spacing: 8px;
+                            alignment: start;
+
+                            Text {
+                                width: 24px;
+                                text: slot.label;
+                                color: Palette.text-dim;
+                                font-size: 11px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            combo := ComboBox {
+                                width: 170px;
+                                model: root.output-options;
+                                current-index: slot.index;
+                                selected(v) => { root.set-output(i, combo.current-index); }
+                            }
+                            // Un peripherique configure mais absent : on le dit,
+                            // plutot que de laisser croire a un reglage perdu.
+                            Text {
+                                text: (slot.configured && !slot.present) ? "hors ligne" : "";
+                                color: Palette.accent-a1;
+                                font-size: 10px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                // ---- Les micros virtuels : pas de peripherique a choisir, juste un nom ----
+                // B1 est toujours actif ; B2/B3 restent vides (donc masques cote
+                // strips) tant qu'on ne leur donne pas de nom ici. Valide en
+                // quittant le champ ou en appuyant sur Entree, pour ne pas recreer
+                // le noeud a chaque frappe.
+                SettingsCard {
+                    width: 222px;
+                    title: "MICROS VIRTUELS";
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        for slot[i] in root.mic-slots: HorizontalLayout {
+                            height: 30px;
+                            spacing: 8px;
+                            alignment: start;
+
+                            Text {
+                                width: 24px;
+                                text: slot.label;
+                                color: Palette.text-dim;
+                                font-size: 11px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            mic-edit := LineEdit {
+                                width: 170px;
+                                // "nom du micro" plutot que "— aucun —" : ce champ
+                                // se TAPE, contrairement au menu des sorties ou
+                                // "— aucune —" est une vraie entree de liste. Le
+                                // meme mot ici ressemblait a une valeur deja saisie
+                                // plutot qu'a une invite.
+                                placeholder-text: i == 0 ? "micro-virtuel" : "facultatif";
+                                text: slot.name;
+                                accepted(v) => { root.set-mic(i, v); }
+                            }
+                        }
+                    }
+                }
+
+                // ---- Moteur audio : echantillonnage, buffer, redemarrages ----
+                SettingsCard {
+                    width: 250px;
+                    title: "MOTEUR";
+                    hint: "≈ " + round(root.eff-quantum * 1000.0 / clamp(root.eff-rate, 1, 1000000)) + " ms";
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        // Ces deux reglages passent par pw-metadata : sans lui, les
+                        // choisir n'aurait aucun effet sur le moteur.
+                        HorizontalLayout {
+                            height: 30px;
+                            spacing: 8px;
+                            alignment: start;
+                            Text {
+                                width: 76px;
+                                text: "FRÉQUENCE";
+                                color: Palette.text-dim;
+                                font-size: 11px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            ComboBox {
+                                width: 142px;
+                                enabled: root.engine-tunable;
+                                model: root.rate-options;
+                                current-index: root.rate-index;
+                                selected(v) => { root.set-rate(v); }
+                            }
+                        }
+                        HorizontalLayout {
+                            height: 30px;
+                            spacing: 8px;
+                            alignment: start;
+                            Text {
+                                width: 76px;
+                                text: "BUFFER";
+                                color: Palette.text-dim;
+                                font-size: 11px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            ComboBox {
+                                width: 142px;
+                                enabled: root.engine-tunable;
+                                model: root.buffer-options;
+                                current-index: root.buffer-index;
+                                selected(v) => { root.set-quantum(v); }
+                            }
+                        }
+
+                        // Doux : re-applique le routage (WirePlumber), sans couper
+                        // les applis. Les boutons n'ont pas de hauteur naturelle,
+                        // d'ou le `height` explicite.
+                        FlatButton {
+                            height: 30px;
+                            font-size: 11px;
+                            text: "↻ RESTART DOUX (WIREPLUMBER)";
+                            clicked => { root.confirm-full = false; root.restart-engine(); }
+                        }
+                        // Complet : coupe tout. Double-clic de confirmation.
+                        FlatButton {
+                            height: 30px;
+                            font-size: 11px;
+                            primary: root.confirm-full;
+                            text: root.confirm-full ? "⚠ CONFIRMER (RELANCE DES APPLIS)" : "⏻ REDEMARRAGE COMPLET";
+                            clicked => {
+                                if (root.confirm-full) {
+                                    root.confirm-full = false;
+                                    root.restart-full();
+                                } else {
+                                    root.confirm-full = true;
+                                }
+                            }
+                        }
+                        // N'apparait que s'il y a vraiment quelque chose a jeter :
+                        // des gates dont le micro a disparu pour de bon.
+                        if root.orphan-gates > 0: FlatButton {
+                            height: 30px;
+                            font-size: 11px;
+                            primary: root.confirm-purge;
+                            text: root.confirm-purge
+                                ? "⚠ CONFIRMER LA SUPPRESSION"
+                                : "✕ " + root.orphan-gates + " GATE(S) ORPHELIN(S)";
+                            clicked => {
+                                if (root.confirm-purge) {
+                                    root.confirm-purge = false;
+                                    root.purge-gates();
+                                } else {
+                                    root.confirm-purge = true;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ---- Le pupitre comme fichier ----
+                // Le chemin se tape (le "~" est accepte) ou se choisit dans le
+                // selecteur du bureau, quand la machine en a un.
+                SettingsCard {
+                    width: 250px;
+                    title: "CONFIGURATION";
+                    // Le témoin passe avant le compte rendu : tant qu'il reste
+                    // quelque chose à enregistrer, c'est LA chose à savoir. Court,
+                    // parce que la place à côté du titre est comptée — le bouton,
+                    // lui, porte la version longue.
+                    hint: root.profile-dirty ? "● non enregistré" : root.profile-status;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        // Le seul bouton qui touche la config de démarrage. Mis en
+                        // avant dès qu'il y a quelque chose à enregistrer : rien ne
+                        // se sauvant tout seul, l'oubli est le seul vrai risque.
+                        FlatButton {
+                            height: 30px;
+                            font-size: 11px;
+                            primary: root.profile-dirty;
+                            text: root.profile-dirty ? "● ENREGISTRER LA CONFIG"
+                                                     : "✓ CONFIG ENREGISTRÉE";
+                            clicked => {
+                                root.confirm-import = false;
+                                root.save-profile();
+                            }
+                        }
+
+                        Rectangle { height: 4px; }
+
+                        HorizontalLayout {
+                            height: 30px;
+                            spacing: 6px;
+                            path-edit := LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: "~/virtmix-profil.json";
+                                text <=> root.profile-path;
+                            }
+                            // Deux sélecteurs, parce que ce n'est pas le même geste :
+                            // « enregistrer sous » accepte un fichier qui n'existe
+                            // pas encore, « ouvrir » n'accepte que l'inverse.
+                            if root.file-picker: FlatButton {
+                                width: 30px;
+                                text: "⭳…";
+                                clicked => { root.browse-profile(true); }
+                            }
+                            if root.file-picker: FlatButton {
+                                width: 30px;
+                                text: "⭱…";
+                                clicked => { root.browse-profile(false); }
+                            }
+                        }
+
+                        FlatButton {
+                            height: 30px;
+                            font-size: 11px;
+                            text: "⭳ EXPORTER UNE COPIE";
+                            clicked => {
+                                root.confirm-import = false;
+                                root.export-profile(root.profile-path);
+                            }
+                        }
+                        // Un import remplace les sorties, les micros, les bus et
+                        // tout le cablage : meme confirmation en deux temps que le
+                        // redemarrage complet.
+                        FlatButton {
+                            height: 30px;
+                            font-size: 11px;
+                            primary: root.confirm-import;
+                            text: root.confirm-import
+                                ? "⚠ CONFIRMER (REMPLACE TOUT)"
+                                : "⭱ IMPORTER UN PROFIL";
+                            clicked => {
+                                if (root.confirm-import) {
+                                    root.confirm-import = false;
+                                    root.import-profile(root.profile-path);
+                                } else {
+                                    root.confirm-import = true;
+                                }
+                            }
+                        }
+                        Text {
+                            text: "Quitter sans enregistrer perd les modifications.";
+                            color: Palette.text-dim;
+                            font-size: 10px;
+                            wrap: word-wrap;
+                        }
+
+                        // Réglages gardés pour des périphériques qui ne sont pas
+                        // là. Les conserver est voulu (un micro débranché revient),
+                        // mais rien ne distingue « absent » de « disparu » : c'est
+                        // donc proposé, avec confirmation, comme les gates orphelins.
+                        if root.absent-strips > 0: FlatButton {
+                            height: 30px;
+                            font-size: 11px;
+                            primary: root.confirm-absent;
+                            text: root.confirm-absent
+                                ? "⚠ CONFIRMER L'OUBLI"
+                                : "✕ " + root.absent-strips + " RÉGLAGE(S) HORS LIGNE";
+                            clicked => {
+                                if (root.confirm-absent) {
+                                    root.confirm-absent = false;
+                                    root.purge-absent-strips();
+                                } else {
+                                    root.confirm-absent = true;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ---- Ou va le son de chaque application ----
+                // La derniere carte prend toute la largeur restante : c'est la
+                // seule du volet qui suive ce qui joue a l'instant, et la seule
+                // dont le contenu grandit tout seul.
+                SettingsCard {
+                    horizontal-stretch: 1;
+                    title: "BUS ET APPLICATIONS";
+                    // Le compte rendu d'une création refusée passe devant le rappel
+                    // d'usage : c'est ce que l'utilisateur attend juste après avoir
+                    // cliqué.
+                    hint: root.bus-status != "" ? root.bus-status : "un seul bus par application";
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+
+                        // Créer un bus se fait ici, au-dessus de la matrice qui les
+                        // montre en colonnes : c'est le même sujet, et la barre du
+                        // haut n'a pas à porter un réglage.
+                        //
+                        // Sans pw-loopback, rien ne peut porter un bus : le champ et
+                        // le bouton restent visibles (c'est une fonction de l'appli,
+                        // pas une qui n'existe pas) mais inertes.
+                        HorizontalLayout {
+                            height: 30px;
+                            spacing: 8px;
+                            alignment: start;
+                            LineEdit {
+                                width: 200px;
+                                enabled: root.bus-available;
+                                placeholder-text: "nom du nouveau bus";
+                                text <=> root.new-bus-name;
+                                accepted(v) => { root.create-bus(v); root.new-bus-name = ""; }
+                            }
+                            FlatButton {
+                                width: 80px;
+                                font-size: 11px;
+                                text: "+ BUS";
+                                enabled: root.bus-available;
+                                clicked => { root.create-bus(root.new-bus-name); root.new-bus-name = ""; }
+                            }
+                        }
+
+                        MatrixPanel {
+                            matrix-rows: root.matrix-rows;
+                            matrix-cols: root.matrix-cols;
+                            matrix-toggle(src, col, on) => { root.matrix-toggle(src, col, on); }
+                        }
+                    }
+                }
+            }
+
+            // ---- Pied du volet : la version, et sa mise à jour ----
+            // La mise à jour recompile depuis les sources : elle s'ouvre dans un
+            // terminal, où l'on voit ce qui se passe et ce qui rate.
+            Rectangle {
+                height: 34px;
+                background: Palette.well;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Palette.panel-line;
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-bottom: 4px;
+                    spacing: 8px;
+
+                    Text {
+                        text: "VirtMix " + root.app-version;
+                        color: Palette.text-dim;
+                        font-size: 11px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.update-status;
+                        color: root.update-available ? Palette.text : Palette.text-dim;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+
+                    FlatButton {
+                        width: 170px;
+                        height: 26px;
+                        font-size: 11px;
+                        // Grisé pendant l'interrogation du dépôt : elle touche au
+                        // réseau, elle peut prendre une seconde ou deux.
+                        enabled: !root.update-checking;
+                        text: root.update-checking ? "VÉRIFICATION…" : "⭯ VÉRIFIER LES MISES À JOUR";
+                        clicked => { root.check-update(); }
+                    }
+                    // N'apparaît que s'il y a vraiment quelque chose à installer.
+                    if root.update-available: FlatButton {
+                        width: 150px;
+                        height: 26px;
+                        font-size: 11px;
+                        primary: true;
+                        text: "⬆ METTRE À JOUR";
+                        clicked => { root.apply-update(); }
+                    }
+                }
+            }
+            }
+        }
+
+
+        // ---- Rangee de strips ----
+        ScrollView {
+            HorizontalLayout {
+                padding: 14px;
+                alignment: start;
+                spacing: 2px;
+                for strip[idx] in root.strips: StripView {
+                    strip: strip;
+                    level: root.levels[idx];
+                    output-slots: root.output-slots;
+                    mic-slots: root.mic-slots;
+                    fx-available: root.fx-available;
+                    volume-changed(v) => { root.volume-changed(strip.id, v); }
+                    mute-toggled(m) => { root.mute-toggled(strip.id, m); }
+                    route-to-output(slot, on) => { root.route-to-output(slot, strip.node-name, strip.is-source, on); }
+                    send-to-mic(slot, on) => {
+                        if (strip.is-source) {
+                            root.mic-send(slot, strip.node-name, on);
+                        } else {
+                            root.route-to-mic(slot, strip.node-name, on);
+                        }
+                    }
+                    set-mic-channel(ch) => { root.set-mic-channel(strip.node-name, ch); }
+                    open-gate() => { root.open-gate(strip.node-name, strip.name); }
+                    remove-bus() => { root.remove-bus(strip.node-name); }
+                }
+            }
+        }
+    }
+}

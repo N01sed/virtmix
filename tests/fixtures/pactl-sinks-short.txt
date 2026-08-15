@@ -1,0 +1,7 @@
+47	iD14_Stereo	PipeWire	float32le 2ch 48000Hz	RUNNING
+50	sink.jeux	PipeWire	float32le 2ch 48000Hz	IDLE
+53	sink.discord	PipeWire	float32le 2ch 48000Hz	RUNNING
+55	sink.musique	PipeWire	float32le 2ch 48000Hz	IDLE
+60	sink.systeme	PipeWire	float32le 2ch 48000Hz	IDLE
+85	alsa_output.usb-Audient_Audient_iD14-00.pro-output-0	PipeWire	s32le 6ch 48000Hz	RUNNING
+89	alsa_output.platform-snd_aloop.0.analog-stereo	PipeWire	s32le 2ch 48000Hz	SUSPENDED

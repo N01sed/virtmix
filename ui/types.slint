@@ -1,0 +1,64 @@
+// Les structures partagees entre l'UI et le code Rust. Slint les genere cote Rust
+// (`slint::include_modules!`), c'est le contrat entre les deux.
+
+// Un "strip" = un canal de la table de mixage (un sink/bus PipeWire, ou un micro).
+export struct Strip {
+    id: int,
+    name: string,       // libelle affiche (node.description)
+    node-name: string,  // node.name PipeWire (pour former les ports)
+    volume: float,      // 0.0 .. 1.0 (echelle wpctl)
+    muted: bool,
+    is-bus: bool,       // true = bus virtuel/sink principal, false = sink materiel
+    is-source: bool,    // true = micro (Audio/Source) : retour son possible
+    // Un booleen par emplacement de micro virtuel (B1, B2, B3...), dans le meme
+    // ordre que `mic-slots` cote fenetre. Meme principe que `routed-to-outputs`.
+    routed-to-mics: [bool],
+    // Un booleen par emplacement de sortie (A1, A2, A3...), dans le meme ordre que
+    // `output-slots` cote fenetre. Les envois sont independants : un strip peut
+    // sortir sur les trois a la fois, c'est tout l'interet.
+    routed-to-outputs: [bool],
+    // Index de l'emplacement que ce strip EST lui-meme, ou -1. La sortie principale
+    // s'affiche comme un bus (elle a son propre fader) : sans ca, elle proposerait un
+    // bouton pour se router sur elle-meme.
+    output-self: int,
+    mic-channels: int,  // nb de canaux d'entree du micro (0 si pas un micro)
+    mic-channel: int,   // canal du micro selectionne pour le retour / l'envoi
+    fx-active: bool,    // true = un effet au moins est actif sur ce micro (gate ou compresseur)
+    // true = bus lance par l'appli, donc qu'elle peut arreter. Les bus declares
+    // dans la conf PipeWire de l'utilisateur ne le sont pas.
+    removable: bool,
+}
+
+// Un emplacement de sortie (A1, A2, A3...) : ce que le panneau ⚙ propose et ce que
+// les strips affichent en boutons.
+export struct OutputSlot {
+    label: string,      // "A1", "A2"... l'etiquette du bouton
+    index: int,         // position dans `output-options` (0 = "aucune")
+    configured: bool,   // false = emplacement libre : les strips masquent le bouton
+    // false = un peripherique est bien configure, mais il n'est pas la (casque
+    // Bluetooth eteint, interface debranchee). Le bouton reste visible — sinon le
+    // reglage semblerait perdu — mais il est grise.
+    present: bool,
+}
+
+// Un emplacement de micro virtuel (B1, B2, B3...) : ce que le panneau ⚙ propose et
+// ce que les strips affichent en boutons. Contrairement a `OutputSlot`, il n'y a
+// pas de detection de presence : c'est un nom que VirtMix fabrique lui-meme.
+export struct MicSlot {
+    label: string,      // "B1", "B2"... l'etiquette du bouton
+    name: string,        // le node.name edite dans ⚙ (vide = emplacement libre)
+    configured: bool,    // false = emplacement libre : les strips masquent le bouton
+}
+
+// Une cellule de la matrice d'assignation (croisement application x bus).
+export struct MatrixCell {
+    active: bool,   // le lien existe
+    enabled: bool,  // cliquable
+}
+
+// Une ligne de la matrice = une application + ses cellules (une par colonne).
+export struct MatrixRow {
+    label: string,
+    src-node: string,
+    cells: [MatrixCell],
+}

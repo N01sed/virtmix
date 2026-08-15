@@ -1,0 +1,76 @@
+micro-virtuel:capture_FL
+  |-> OBS:input_FL
+  |-> WEBRTC VoiceEngine:input_FL
+micro-virtuel:capture_FR
+  |-> OBS:input_FR
+  |-> WEBRTC VoiceEngine:input_FR
+micro-virtuel:input_FL
+  |<- alsa_input.usb-Audient_Audient_iD14-00.pro-input-0:capture_AUX0
+  |<- fx.alsa_input.usb-Audient_Audient_iD14-00.pro-input-0:output_MONO
+micro-virtuel:input_FR
+  |<- alsa_input.usb-Audient_Audient_iD14-00.pro-input-0:capture_AUX0
+  |<- fx.alsa_input.usb-Audient_Audient_iD14-00.pro-input-0:output_MONO
+playback.iD14_Stereo:output_AUX0
+  |-> alsa_output.usb-Audient_Audient_iD14-00.pro-output-0:playback_AUX0
+playback.iD14_Stereo:output_AUX1
+  |-> alsa_output.usb-Audient_Audient_iD14-00.pro-output-0:playback_AUX1
+iD14_Stereo:playback_FL
+  |<- playback.sink.jeux:output_FL
+  |<- playback.sink.discord:output_FL
+  |<- playback.sink.musique:output_FL
+  |<- playback.sink.systeme:output_FL
+iD14_Stereo:playback_FR
+  |<- playback.sink.jeux:output_FR
+  |<- playback.sink.discord:output_FR
+  |<- playback.sink.musique:output_FR
+  |<- playback.sink.systeme:output_FR
+playback.sink.jeux:output_FL
+  |-> iD14_Stereo:playback_FL
+playback.sink.jeux:output_FR
+  |-> iD14_Stereo:playback_FR
+playback.sink.discord:output_FL
+  |-> iD14_Stereo:playback_FL
+playback.sink.discord:output_FR
+  |-> iD14_Stereo:playback_FR
+sink.discord:playback_FL
+  |<- WEBRTC VoiceEngine:output_FL
+sink.discord:playback_FR
+  |<- WEBRTC VoiceEngine:output_FR
+playback.sink.musique:output_FL
+  |-> iD14_Stereo:playback_FL
+playback.sink.musique:output_FR
+  |-> iD14_Stereo:playback_FR
+fx.alsa_input.usb-Audient_Audient_iD14-00.pro-input-0:output_MONO
+  |-> micro-virtuel:input_FL
+  |-> micro-virtuel:input_FR
+playback.sink.systeme:output_FL
+  |-> iD14_Stereo:playback_FL
+playback.sink.systeme:output_FR
+  |-> iD14_Stereo:playback_FR
+alsa_output.usb-Audient_Audient_iD14-00.pro-output-0:monitor_AUX0
+  |-> OBS:input_FL
+alsa_output.usb-Audient_Audient_iD14-00.pro-output-0:monitor_AUX1
+  |-> OBS:input_FR
+alsa_output.usb-Audient_Audient_iD14-00.pro-output-0:playback_AUX0
+  |<- playback.iD14_Stereo:output_AUX0
+alsa_output.usb-Audient_Audient_iD14-00.pro-output-0:playback_AUX1
+  |<- playback.iD14_Stereo:output_AUX1
+alsa_input.usb-Audient_Audient_iD14-00.pro-input-0:capture_AUX0
+  |-> micro-virtuel:input_FL
+  |-> micro-virtuel:input_FR
+OBS:input_FL
+  |<- alsa_output.usb-Audient_Audient_iD14-00.pro-output-0:monitor_AUX0
+OBS:input_FR
+  |<- alsa_output.usb-Audient_Audient_iD14-00.pro-output-0:monitor_AUX1
+OBS:input_FL
+  |<- micro-virtuel:capture_FL
+OBS:input_FR
+  |<- micro-virtuel:capture_FR
+WEBRTC VoiceEngine:output_FL
+  |-> sink.discord:playback_FL
+WEBRTC VoiceEngine:output_FR
+  |-> sink.discord:playback_FR
+WEBRTC VoiceEngine:input_FL
+  |<- micro-virtuel:capture_FL
+WEBRTC VoiceEngine:input_FR
+  |<- micro-virtuel:capture_FR

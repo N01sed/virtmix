@@ -1,0 +1,98 @@
+  Object: size 1256, type Spa:Pod:Object:Param:Props (262146), id Spa:Enum:ParamId:Props (2)
+    Prop: key Spa:Pod:Object:Param:Props:volume (65539), flags 00000000
+      Float 1.000000
+    Prop: key Spa:Pod:Object:Param:Props:mute (65540), flags 00000000
+      Bool false
+    Prop: key Spa:Pod:Object:Param:Props:channelVolumes (65544), flags 00000000
+      Array: child.size 4, child.type Spa:Float
+        Float 1.000000
+    Prop: key Spa:Pod:Object:Param:Props:channelMap (65547), flags 00000000
+      Array: child.size 4, child.type Spa:Id
+        Id 2        (Spa:Enum:AudioChannel:MONO)
+    Prop: key Spa:Pod:Object:Param:Props:softMute (65551), flags 00000000
+      Bool false
+    Prop: key Spa:Pod:Object:Param:Props:softVolumes (65552), flags 00000000
+      Array: child.size 4, child.type Spa:Float
+        Float 1.000000
+    Prop: key Spa:Pod:Object:Param:Props:monitorMute (65548), flags 00000000
+      Bool false
+    Prop: key Spa:Pod:Object:Param:Props:monitorVolumes (65549), flags 00000000
+      Array: child.size 4, child.type Spa:Float
+        Float 1.000000
+    Prop: key Spa:Pod:Object:Param:Props:params (524289), flags 00000000
+      Struct: size 1008
+        String "monitor.channel-volumes"
+        Bool false
+        String "channelmix.disable"
+        Bool false
+        String "channelmix.min-volume"
+        Float 0.000000
+        String "channelmix.max-volume"
+        Float 10.000000
+        String "channelmix.normalize"
+        Bool false
+        String "channelmix.mix-lfe"
+        Bool true
+        String "channelmix.upmix"
+        Bool true
+        String "channelmix.lfe-cutoff"
+        Float 0.000000
+        String "channelmix.fc-cutoff"
+        Float 0.000000
+        String "channelmix.rear-delay"
+        Float 0.000000
+        String "channelmix.stereo-widen"
+        Float 0.000000
+        String "channelmix.hilbert-taps"
+        Int 0
+        String "channelmix.upmix-method"
+        String "none"
+        String "resample.quality"
+        Int 4
+        String "resample.disable"
+        Bool true
+        String "dither.noise"
+        Int 0
+        String "dither.method"
+        String "none"
+        String "debug.wav-path"
+        String ""
+        String "channelmix.lock-volumes"
+        Bool false
+        String "audioconvert.filter-graph.disable"
+        Bool false
+        String "audioconvert.filter-graph"
+        String ""
+  Object: size 760, type Spa:Pod:Object:Param:Props (262146), id Spa:Enum:ParamId:Props (2)
+    Prop: key Spa:Pod:Object:Param:Props:params (524289), flags 00000000
+      Struct: size 736
+        String "gate:LF key filter (Hz)"
+        Float 80.000000
+        String "gate:HF key filter (Hz)"
+        Float 15000.000000
+        String "gate:Threshold (dB)"
+        Float -31.892914
+        String "gate:Attack (ms)"
+        Float 33.027294
+        String "gate:Hold (ms)"
+        Float 67.766785
+        String "gate:Decay (ms)"
+        Float 39.295200
+        String "gate:Range (dB)"
+        Float -44.288940
+        String "gate:Output select (-1 = key listen, 0 = gate, 1 = bypass)"
+        Int 0
+        String "comp:RMS/peak"
+        Float 0.000000
+        String "comp:Attack time (ms)"
+        Float 10.000000
+        String "comp:Release time (ms)"
+        Float 150.000000
+        String "comp:Threshold level (dB)"
+        Float -18.000000
+        String "comp:Ratio (1:n)"
+        Float 1.000000
+        String "comp:Knee radius (dB)"
+        Float 3.000000
+        String "comp:Makeup gain (dB)"
+        Float 0.000000

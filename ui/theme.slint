@@ -1,0 +1,24 @@
+// Palette "rack hardware" : plat, carre, contrastes nets. Aucune couleur n'est
+// ecrite en dur ailleurs dans l'UI — tout passe par ici.
+//
+// Les accents sont fonctionnels, pas decoratifs : une couleur = une destination,
+// pour reconnaitre d'un coup d'oeil ou part un strip.
+export global Palette {
+    out property <color> bg: #101113;
+    out property <color> panel: #17181b;
+    out property <color> panel-line: #000000;
+    out property <color> bevel: #35383e;
+    out property <color> strip: #1c1d20;
+    out property <color> strip-bus: #17232c;
+    out property <color> strip-source: #251c22;
+    out property <color> well: #0a0b0d;
+    out property <color> control: #232529;
+    out property <color> control-hover: #2b2e33;
+    out property <color> text: #e7e9ec;
+    out property <color> text-dim: #82878e;
+    out property <color> accent-a1: #c97a1a;   // sortie physique (casque)
+    out property <color> accent-a2: #2f7fb8;   // sortie cable virtuel
+    out property <color> accent-mic: #2f8f4e;  // envoi micro virtuel
+    out property <color> accent-mute: #c23b3b; // mute actif
+    out property <color> accent-primary: #3d6fa8;
+}

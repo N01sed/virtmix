@@ -1,0 +1,199 @@
+// Les briques de base de l'UI. Toutes maison plutot que des std-widgets : c'est ce
+// qui donne le rendu "panneau de rack" homogene et independant du theme de l'OS.
+// (Seuls LineEdit et ComboBox restent des std-widgets, pas simples a re-skinner.)
+
+import { Slider } from "std-widgets.slint";
+import { Palette } from "theme.slint";
+
+// Bouton plat, angles droits, bordure fine.
+export component FlatButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <length> font-size: 12px;
+    // false = bouton visible mais inerte. Sert au mode degrade : un outil manque,
+    // la commande ne peut rien faire, et il vaut mieux le montrer que laisser
+    // cliquer dans le vide (cf. `preflight`).
+    in property <bool> enabled: true;
+    callback clicked;
+    background: touch.pressed ? Palette.control-hover : (root.primary ? Palette.accent-primary : Palette.control);
+    opacity: root.enabled ? 1.0 : 0.4;
+    border-width: 1px;
+    border-color: Palette.panel-line;
+    Text {
+        text: root.text;
+        color: Palette.text;
+        font-size: root.font-size;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Carte du volet ⚙ : meme grammaire qu'une tranche (fond mat, lisere sombre,
+// plaque de nom en tete). Le volet est ainsi une rangee de cartes cote a cote, et
+// non plus une pile de lignes : chaque sujet — sorties, micros, moteur, routage des
+// applications — tient dans son propre cadre, a la meme hauteur que ses voisins.
+export component SettingsCard inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;   // precision facultative, a droite du titre
+    background: Palette.strip;
+    border-width: 1px;
+    border-color: Palette.panel-line;
+
+    VerticalLayout {
+        padding: 0px;
+        spacing: 0px;
+
+        Rectangle {
+            height: 28px;
+            background: Palette.well;
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.panel-line;
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: root.title;
+                    color: Palette.text;
+                    font-size: 11px;
+                    font-weight: 800;
+                    letter-spacing: 1px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.hint;
+                    color: Palette.text-dim;
+                    font-size: 10px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+
+        @children
+    }
+}
+
+// Barre carree cliquable a deux etats (on/off), utilisee pour mute / A1 / A2 / MIC.
+export component ToggleBar inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <color> active-color;
+    // false = commande visible mais inerte. Sert aux sorties configurees dont le
+    // peripherique est absent (casque Bluetooth eteint) : masquer le bouton
+    // laisserait croire que le reglage a ete perdu.
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 26px;
+    background: root.active ? root.active-color : Palette.control;
+    opacity: root.enabled ? 1.0 : 0.4;
+    border-width: 1px;
+    border-color: Palette.panel-line;
+    Text {
+        text: root.text;
+        color: root.active ? white : Palette.text-dim;
+        font-size: 11px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// VU-metre vertical : degrade vert->jaune->rouge fixe (couleur = niveau absolu),
+// revele de bas en haut a hauteur du niveau, avec un masque sombre par-dessus.
+// Angles droits + graduations horizontales pour un rendu de bargraph materiel.
+export component VuMeter inherits Rectangle {
+    in property <float> level; // 0.0 .. 1.0
+    width: 14px;
+    background: Palette.well;
+    border-width: 1px;
+    border-color: Palette.panel-line;
+    clip: true;
+
+    // barre coloree pleine hauteur (vert en bas -> rouge en haut)
+    Rectangle {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(0deg,
+            #2eaf5e 0%, #2eaf5e 45%, #d1a017 72%, #d97a1f 88%, #cf3b3b 100%);
+    }
+    // masque : cache la partie au-dessus du niveau
+    Rectangle {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height * (1.0 - clamp(root.level, 0.0, 1.0));
+        background: Palette.well;
+    }
+    // graduations : fines lignes horizontales tous les 10%
+    for i in 9: Rectangle {
+        x: 0;
+        y: parent.height * (i + 1) / 10 - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Palette.well;
+        opacity: 0.7;
+    }
+}
+
+// Une ligne de reglage (label + curseur + valeur lue), brique du popup Gate.
+// `released` ne se declenche qu'au relachement du curseur : les reglages DSP ne
+// s'appliquent qu'a ce moment-la (pas a chaque pixel de glissement).
+export component GateRow inherits Rectangle {
+    in property <string> label;
+    in property <float> minimum;
+    in property <float> maximum;
+    in-out property <float> value;
+    in property <string> unit: "";
+    // Echelle logarithmique : indispensable des que la plage couvre plusieurs
+    // decades (2 a 4000 ms, 240 a 23520 Hz). En lineaire, les valeurs utiles sont
+    // toutes tassees dans le premier dixieme de la course.
+    in property <bool> logarithmic;
+    callback released();
+    height: 44px;
+
+    // Conversions valeur <-> position du curseur. Toutes les plages logarithmiques
+    // ont un minimum strictement positif, log() y est donc toujours defini.
+    function to-pos(v: float) -> float { root.logarithmic ? log(max(v, root.minimum), 10) : v; }
+    function from-pos(p: float) -> float { root.logarithmic ? pow(10, p) : p; }
+
+    VerticalLayout {
+        spacing: 2px;
+        HorizontalLayout {
+            Text {
+                text: root.label;
+                color: Palette.text-dim;
+                font-size: 11px;
+                font-weight: 700;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: round(root.value) + root.unit;
+                color: Palette.text;
+                font-size: 11px;
+                font-weight: 700;
+            }
+        }
+        Slider {
+            minimum: root.to-pos(root.minimum);
+            maximum: root.to-pos(root.maximum);
+            value: root.to-pos(root.value);
+            changed(v) => { root.value = root.from-pos(v); }
+            released(v) => { root.value = root.from-pos(v); root.released(); }
+        }
+    }
+}

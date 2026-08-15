@@ -1,0 +1,16 @@
+[Desktop Entry]
+# Gabarit : @BIN@ est remplace par le chemin absolu du binaire a l'installation
+# (assets/install.sh). Un chemin absolu plutot que "virtmix" tout court, pour que le
+# lanceur marche meme si ~/.local/bin n'est pas dans le PATH de la session.
+Version=1.0
+Type=Application
+Name=VirtMix
+GenericName=Virtual Audio Mixer
+Comment=Table de mixage virtuelle modulaire pour PipeWire
+Exec=@BIN@
+Icon=virtmix
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=audio;mixer;pipewire;voicemeeter;micro;bus;
+StartupNotify=false
+StartupWMClass=virtmix

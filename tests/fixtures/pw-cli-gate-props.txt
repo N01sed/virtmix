@@ -1,0 +1,16 @@
+        String "gate:LF key filter (Hz)"
+        Float 0.000700
+        String "gate:HF key filter (Hz)"
+        Float 0.490000
+        String "gate:Threshold (dB)"
+        Float -70.000000
+        String "gate:Attack (ms)"
+        Float 250.007507
+        String "gate:Hold (ms)"
+        Float 1500.500000
+        String "gate:Decay (ms)"
+        Float 2001.000000
+        String "gate:Range (dB)"
+        Float -90.000000
+        String "gate:Output select (-1 = key listen, 0 = gate, 1 = bypass)"
+        Int 0

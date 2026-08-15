@@ -1,0 +1,234 @@
+// Une tranche de la table de mixage. Les commandes affichees dependent de la
+// nature du strip :
+//   bus     : MUTE, A1..An, B1..Bn
+//   micro   : MUTE, FX, selecteur de canal (si plusieurs), A1..An, B1..Bn
+//   materiel: MUTE seulement (il EST deja la sortie, le router sur lui-meme n'a
+//             pas de sens)
+
+import { Slider } from "std-widgets.slint";
+import { Palette } from "theme.slint";
+import { FlatButton, ToggleBar, VuMeter } from "widgets.slint";
+import { Strip, OutputSlot, MicSlot } from "types.slint";
+
+export component StripView inherits Rectangle {
+    in property <Strip> strip;
+    in property <float> level;
+    // Les emplacements de sortie, dans le meme ordre que `strip.routed-to-outputs`.
+    // Un emplacement libre n'a nulle part ou envoyer : son bouton est masque.
+    in property <[OutputSlot]> output-slots;
+    // Les emplacements de micro virtuel, dans le meme ordre que
+    // `strip.routed-to-mics`. Meme regle : un emplacement libre masque son bouton.
+    in property <[MicSlot]> mic-slots;
+    // false = le noise gate n'est pas installable sur cette machine (cf.
+    // `preflight`). Le bouton reste montre — c'est une fonction de l'appli — mais
+    // il ne s'ouvre pas sur un popup dont aucun reglage ne s'appliquerait.
+    in property <bool> fx-available: true;
+
+    callback volume-changed(float);
+    callback mute-toggled(bool);
+    callback route-to-output(int, bool);  // (emplacement, allume ?)
+    callback send-to-mic(int, bool);      // (emplacement B, allume ?)
+    callback set-mic-channel(int);
+    callback open-gate();
+    callback remove-bus();
+
+    // Confirmation locale a ce strip : chaque tranche a la sienne, une confirmation
+    // en cours sur un bus ne suit pas le clic sur un autre.
+    property <bool> confirm-remove: false;
+
+    width: 118px;
+    background: strip.is-bus ? Palette.strip-bus : (strip.is-source ? Palette.strip-source : Palette.strip);
+    border-width: 1px;
+    border-color: Palette.panel-line;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+
+        // plaque de nom : lisere sombre, style etiquette de rack
+        Rectangle {
+            height: 36px;
+            background: Palette.well;
+            border-width: 1px;
+            border-color: Palette.panel-line;
+            Text {
+                text: strip.name;
+                color: Palette.text;
+                font-size: 12px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                width: parent.width - 8px;
+            }
+        }
+
+        // VU-metre + fader cote a cote
+        HorizontalLayout {
+            height: 210px;
+            spacing: 8px;
+            alignment: center;
+            VuMeter {
+                height: parent.height;
+                level: root.level;
+            }
+            Slider {
+                orientation: vertical;
+                height: parent.height;
+                minimum: 0;
+                maximum: 1;
+                value: strip.volume;
+                changed(v) => { root.volume-changed(v); }
+            }
+        }
+
+        Rectangle {
+            height: 20px;
+            background: Palette.well;
+            border-width: 1px;
+            border-color: Palette.panel-line;
+            Text {
+                text: round(strip.volume * 100) + "%";
+                color: Palette.text-dim;
+                font-size: 11px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        ToggleBar {
+            text: strip.muted ? "● MUTE" : "MUTE";
+            active: strip.muted;
+            active-color: Palette.accent-mute;
+            clicked => { root.mute-toggled(!strip.muted); }
+        }
+
+        // Popup noise gate (micros uniquement : n'a de sens que sur une entree).
+        if strip.is-source: ToggleBar {
+            text: strip.fx-active ? "● FX" : "FX";
+            active: strip.fx-active;
+            enabled: root.fx-available;
+            active-color: Palette.accent-primary;
+            clicked => { root.open-gate(); }
+        }
+
+        // Selecteur de canal du micro (ex. entree 1..12 de l'iD14 en pro).
+        // Le canal choisi est celui monitore (A1) et envoye (-> MIC).
+        if strip.is-source && strip.mic-channels > 1: HorizontalLayout {
+            height: 24px;
+            spacing: 2px;
+            Rectangle {
+                width: 22px;
+                background: Palette.control;
+                border-width: 1px;
+                border-color: Palette.panel-line;
+                TouchArea {
+                    clicked => { root.set-mic-channel(clamp(strip.mic-channel - 1, 0, strip.mic-channels - 1)); }
+                }
+                Text { text: "◀"; color: Palette.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Palette.well;
+                border-width: 1px;
+                border-color: Palette.panel-line;
+                Text {
+                    text: "IN " + (strip.mic-channel + 1);
+                    color: Palette.text-dim;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                width: 22px;
+                background: Palette.control;
+                border-width: 1px;
+                border-color: Palette.panel-line;
+                TouchArea {
+                    clicked => { root.set-mic-channel(clamp(strip.mic-channel + 1, 0, strip.mic-channels - 1)); }
+                }
+                Text { text: "▶"; color: Palette.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+
+        // A1..An (Voicemeeter) : un bouton par sortie configuree, tous independants.
+        // Allumer A1 + A2 + A3, c'est entendre le meme strip sur les trois en meme
+        // temps — l'interface, mes AirPods, le casque de quelqu'un d'autre.
+        //
+        // Sur un bus : allumer/couper le retour sans toucher au send MIC.
+        // Sur un micro : le retour son (on s'entend dans le casque).
+        if strip.is-bus || strip.is-source: VerticalLayout {
+            // A 0 ici : le VerticalLayout ajouterait sinon un ecart entre CHAQUE
+            // emplacement du modele, y compris les masques (Slint ne retire pas un
+            // enfant de la mise en page pour une simple hauteur nulle). Avec assez
+            // d'emplacements libres — le cas courant a 5 sorties — ces ecarts
+            // fantomes s'additionnaient et laissaient des trous morts dans la
+            // tranche. La respiration est donc portee par CHAQUE bouton lui-meme
+            // (30px = 24px visibles + 6px d'ecart), pas par le conteneur.
+            spacing: 0px;
+            for slot[i] in root.output-slots: out-row := Rectangle {
+                // Emplacement libre : rien a montrer, et surtout aucune place
+                // reservee. Peripherique absent : on garde le bouton (le reglage
+                // existe) mais on le grise. Et un strip ne propose pas de s'envoyer
+                // vers lui-meme.
+                property <bool> shown: slot.configured && i != strip.output-self;
+                height: out-row.shown ? 30px : 0px;
+                ToggleBar {
+                    visible: out-row.shown;
+                    y: 0px;
+                    height: 24px;
+                    text: slot.label;
+                    active: strip.routed-to-outputs[i];
+                    enabled: slot.present;
+                    active-color: Palette.accent-a1;
+                    clicked => { root.route-to-output(i, !strip.routed-to-outputs[i]); }
+                }
+            }
+        }
+
+        // Envoyer ce strip dans un micro virtuel (ce que Discord entend). Le cote
+        // Rust distingue bus et micro : un micro envoie le canal choisi, un bus
+        // part de son noeud brut. B1..Bn sont independants, comme A1..An : un
+        // strip peut alimenter plusieurs micros virtuels a la fois.
+        if strip.is-bus || strip.is-source: VerticalLayout {
+            // Meme correctif que pour A1..An ci-dessus : la respiration est portee
+            // par chaque bouton, pas par le conteneur, sinon B2/B3 libres laissent
+            // des trous morts.
+            spacing: 0px;
+            for slot[i] in root.mic-slots: mic-row := Rectangle {
+                // Meme regle que pour A1..An : emplacement libre = bouton masque,
+                // et aucune place reservee pour lui.
+                height: slot.configured ? 30px : 0px;
+                ToggleBar {
+                    visible: slot.configured;
+                    y: 0px;
+                    height: 24px;
+                    text: strip.routed-to-mics[i] ? ("● " + slot.label) : ("→ " + slot.label);
+                    active: strip.routed-to-mics[i];
+                    active-color: Palette.accent-mic;
+                    clicked => { root.send-to-mic(i, !strip.routed-to-mics[i]); }
+                }
+            }
+        }
+
+        // Retirer un bus qu'on a cree ici. Absent des bus declares dans la conf
+        // PipeWire de l'utilisateur : ceux-la ne nous appartiennent pas.
+        if strip.removable: FlatButton {
+            height: 22px;
+            font-size: 10px;
+            primary: root.confirm-remove;
+            text: root.confirm-remove ? "⚠ CONFIRMER" : "✕ RETIRER";
+            clicked => {
+                if (root.confirm-remove) {
+                    root.confirm-remove = false;
+                    root.remove-bus();
+                } else {
+                    root.confirm-remove = true;
+                }
+            }
+        }
+    }
+}

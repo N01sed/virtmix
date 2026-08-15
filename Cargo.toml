@@ -1,0 +1,21 @@
+[package]
+name = "virtmix"
+version = "1.0.0"
+edition = "2021"
+description = "Table de mixage virtuelle modulaire pour PipeWire (style VoiceMeeter)"
+license = "MIT"
+repository = "https://github.com/ogb4n/virtmix-console"
+readme = "README.md"
+keywords = ["pipewire", "audio", "mixer", "voicemeeter", "linux"]
+categories = ["multimedia::audio"]
+
+[dependencies]
+slint = { version = "1.8", features = ["unstable-winit-030"] }
+serde_json = "1"
+pipewire = "0.8"
+
+[build-dependencies]
+slint-build = "1.8"
+
+[profile.dev]
+opt-level = 1
