@@ -71,7 +71,7 @@ le PipeWire de ta session.
 installer les prérequis manquants, compiler, installer.
 
 ```sh
-git clone https://github.com/ogb4n/virtmix-console
+git clone https://github.com/N01sed/virtmix
 cd virtmix-console
 ./assets/install.sh
 ```
