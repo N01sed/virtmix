@@ -1,9 +1,147 @@
 # Journal des versions
 
+## 1.2.1
+
+- **Le VU-mètre suit le canal choisi.** Le flux de mesure se connectait au nœud en
+  autoconnect : PipeWire le câblait sur les deux premiers ports, et il y restait. Un
+  micro passé sur le canal 3 envoyait donc bien ce canal à sa destination, mais son
+  VU montrait toujours le canal 1. Changer de canal coupait le son — parce que rien
+  n'est branché sur les autres entrées de la carte — pendant que le seul indicateur
+  disponible continuait de bouger et disait le contraire. Le VU montre désormais ce
+  que la tranche envoie.
+
+## 1.2.0
+
+La table déclare ses entrées, et ne produit plus qu'un micro.
+
+### Un seul micro virtuel
+
+- **Il n'y en a plus qu'un, et son nom n'est plus un réglage.** Les trois micros
+  virtuels configurables dans les paramètres étaient une mauvaise lecture du cahier
+  des charges : VirtMix ne produit qu'une chose, sa sortie — celle que Discord et OBS
+  voient comme un micro. C'est la fonction du projet, pas un périphérique parmi
+  d'autres. Les applications mémorisent ce nom ; le laisser modifiable, c'était
+  laisser les couper toutes d'un coup. Le panneau ⚙ le montre désormais en lecture
+  seule.
+- Une configuration PipeWire posée à la main sous ce nom continue de faire autorité :
+  l'appli ne crée le nœud que s'il n'existe pas.
+
+### Des emplacements d'entrée IN 1–3
+
+- **Les trois emplacements libérés deviennent des entrées matérielles**, le pendant
+  exact des sorties A1–A5. Étiquetés « IN 1–3 » et non « B1–B3 » : la lettre B désigne
+  une destination, une entrée est un point de départ.
+- **La rangée ne montre que les entrées déclarées.** Ce que la machine expose par
+  ailleurs — profils inutilisés d'une carte son, boucle noyau que rien n'alimente,
+  micro d'un casque qu'on n'utilise pas — n'encombre plus la table. C'est un choix
+  fait dans les réglages, pas une devinette sur le niveau d'un VU-mètre.
+- **Libérer un emplacement coupe les envois de l'entrée qui s'en va.** Sans ça elle
+  continuerait d'alimenter la table depuis nulle part : plus de tranche pour la
+  couper, et un son dont on ne trouve plus la source.
+- Le menu des entrées écarte lui aussi le nœud interne d'un casque Bluetooth :
+  le proposer revenait à offrir une entrée qui ne portera jamais rien.
+
+### Mise à jour depuis 1.1.x
+
+`config.json` gagne une section `inputs`. **Rien à faire à la main.** Un fichier qui
+ne la porte pas est repris à partir des entrées que le pupitre routait déjà — celles
+sur lesquelles un envoi était actif, donc celles qu'on utilisait vraiment. Les micros
+virtuels B2 et B3 d'un ancien fichier sont ignorés, comme l'a toujours été une
+étiquette d'envoi hors bornes.
+
+## 1.1.2
+
+Ce que la rangée montre, et ce qu'elle ne doit pas montrer.
+
+- **Les micros virtuels apparaissent enfin.** La console promet une section
+  « VIRTUAL MICS » depuis la refonte, et elle ne pouvait rien contenir : le registre
+  n'admettait que `media.class` valant exactement `Audio/Sink` ou `Audio/Source`, or
+  un micro virtuel se déclare en `Audio/Source/Virtual` — c'est même ce qui le
+  distingue d'un puits de son. Le nœud existait, les applications le voyaient, la
+  console n'avait pas de tranche pour lui, donc pas de VU-mètre.
+- **Un micro virtuel renommé libère son ancien nœud.** Le fichier de conf était bien
+  retiré — le micro ne revenait plus au démarrage suivant — mais le module chargé
+  survivait jusqu'au prochain redémarrage de PipeWire. Il restait dans la liste des
+  micros de toutes les applications, sous un nom que plus rien n'alimente : on le
+  choisissait dans Discord, on parlait, et rien ne se passait.
+- **Un casque Bluetooth n'est plus pris pour une entrée matérielle.** Un casque
+  connecté en A2DP — lecture seule — fait quand même apparaître un nœud
+  `bluez_input.<MAC>` : ce n'est pas son micro, c'est le nœud interne qui porte sa
+  sortie. Il devenait une entrée de plus, avec un VU-mètre qui ne pouvait rien
+  montrer. Le vrai micro d'un casque n'existe qu'en profil HSP/HFP et reste, lui,
+  affiché.
+- **La tranche d'un micro virtuel cassait l'alignement de la rangée.** Le texte qui
+  nomme le micro tel que les applications le voient n'avait pas de hauteur réservée :
+  il la prenait au fader, et remontait les commandes de cette seule tranche.
+
+## 1.1.1
+
+Correction d'affichage et de routage sur la rangée de sorties.
+
+- **Une sortie n'a plus d'envois.** Depuis A1, on pouvait s'envoyer sur A2 et sur B1.
+  La sortie principale est vue comme un bus par le moteur — c'est ce qui lui donne son
+  fader et sa colonne dans le Bus Mapper — et elle héritait à ce titre de la grille
+  d'envois des bus. Or les bus qui l'alimentent envoient déjà sur B1 en amont : le même
+  son arrivait deux fois dans le micro virtuel, par deux chemins de longueurs
+  différentes, ce qui ne le rend pas plus fort mais le déforme. A2 ne l'a jamais
+  proposé ; A1 non plus, désormais. Une tranche de sortie montre MUTE seul — elle EST
+  la destination.
+- **Les périphériques sans emplacement ne s'affichent plus.** Une carte expose souvent
+  plusieurs profils, et un seul est branché en A1..A5 ; les autres n'ont pas d'envois,
+  ne reçoivent rien de la table, et leur fader n'est que le volume matériel de la
+  carte. Posés à côté des vraies sorties, ils laissaient croire qu'on choisit sa sortie
+  en cliquant dans la rangée, alors qu'elle se choisit dans les réglages. La nature
+  « DEVICE » disparaît donc de l'écran : une tranche de sortie porte toujours sa lettre.
+
+## 1.1.0
+
+Version d'interface. VirtMix 1.0 était une table de mixage qui marchait dans une
+fenêtre qui, elle, ne disait rien de ce qu'elle contenait. Ce lot refait l'écran.
+
+### Une seule fenêtre, un seul système graphique
+
+- **Refonte complète de l'interface** d'après les maquettes « Signal Rack » : noirs
+  purs pensés OLED, IBM Plex Mono embarquée (l'appli ne dépend plus de ce qui est
+  installé sur la machine), aucun arrondi, quatre couleurs signal — une couleur, un
+  sens.
+- **Plus de widgets standard** hors `ScrollView` : fader, VU segmenté, menus, champs,
+  cases d'envoi et boutons sont maison. Le thème Fluent apportait arrondis, dégradés
+  et ombres, soit les trois choses que le système graphique interdit.
+- **Les réglages deviennent une page à onglets** (matériel, bus mapper) au lieu d'un
+  volet qui repoussait les tranches hors de la fenêtre. « Démarrer avec la session »
+  y est désormais accessible, en plus du menu du tray.
+- **La fenêtre FX détachée devient un tiroir** de la fenêtre principale. Hors
+  préflight, l'application n'a plus qu'une seule fenêtre.
+- **Les volumes s'affichent en dB** (l'échelle wpctl étant cubique, `60·log10(v)`), et
+  les emplacements d'envoi libres gardent leur case au lieu de disparaître.
+
+### La fenêtre se dimensionne sur sa rangée de tranches
+
+- **La largeur suit le nombre de colonnes, en direct.** Une console matérielle n'a pas
+  de bord vide : sa largeur, c'est le nombre de tranches. Brancher un périphérique
+  élargit la fenêtre, le débrancher la resserre. Jusqu'ici elle s'ouvrait à 1260 px
+  quoi qu'elle contienne — les dernières sorties étaient hors champ, et il fallait
+  l'élargir à la main pour les atteindre.
+- **Au-delà de l'écran, la rangée défile** au lieu de pousser la fenêtre hors du
+  bureau.
+- **Le fond gris a disparu.** Élargir la fenêtre au-delà des tranches étalait la
+  couleur des filets de séparation sur le vide. Cette couleur appartient aux filets ;
+  le vide est noir.
+- Les mesures de la rangée (largeur de tranche, filet, écart de section) vivent
+  désormais en un seul endroit : la fenêtre et la tranche ne peuvent plus diverger.
+
+### Divers
+
+- **L'interface passe en anglais** — messages d'état, préflight, menu du tray.
+
 ## 1.0.1
 
 Correction seule, aucun changement de comportement.
 
+- **`fontconfig` et `freetype` manquaient aux prérequis.** Sur une machine qui ne
+  les avait pas, la compilation s'arrêtait au fond de `cargo` sur une panique de
+  `yeslogic-fontconfig-sys` — un message qui ne nomme aucun paquet. L'installeur
+  les vérifie désormais et propose de les installer, comme le reste.
 - **L'adresse du dépôt était fausse** dans `Cargo.toml` et dans la commande
   `git clone` du README : elles pointaient vers l'ancien emplacement du projet.
   Suivre le README ne clonait donc pas ce dépôt.

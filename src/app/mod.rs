@@ -20,7 +20,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::audio;
 use crate::fx;
-use crate::{AppWindow, GateWindow, MatrixRow, MicSlot, OutputSlot, Strip, TrayIcon};
+use crate::{AppWindow, MatrixRow, MicSlot, OutputSlot, Strip, TrayIcon};
 
 /// Valeurs des combos du panneau moteur. `0` = "Auto".
 const RATE_OPTS: [i32; 6] = [0, 44100, 48000, 88200, 96000, 192000];
@@ -43,11 +43,17 @@ struct State {
     mic_channels: RefCell<HashMap<String, i32>>,
     /// Sorties proposees par les menus A1..An : traduit l'index choisi en `node.name`.
     outputs: RefCell<Vec<audio::Device>>,
+    /// Entrees proposees par les menus IN 1..3. Meme role, meme traduction.
+    inputs: RefCell<Vec<audio::Device>>,
     /// Reglages du gate par micro. Le filter-chain, lui, survit sur disque, et le
     /// profil conserve ces valeurs d'une session a l'autre.
     gate_params: RefCell<HashMap<String, fx::GateParams>>,
     /// Reglages du compresseur par micro. Meme chaine, meme cycle de vie.
     comp_params: RefCell<HashMap<String, fx::CompParams>>,
+    /// La largeur de l'ecran a-t-elle ete transmise a la fenetre ? Elle ne se lit
+    /// qu'une fois la fenetre POSEE par le systeme (cf. `fit_screen`), donc pas au
+    /// demarrage : le drapeau evite de la redemander a chaque image ensuite.
+    screen_known: Cell<bool>,
     /// Le profil a-t-il fini d'etre applique ? Tant que non, ni le temoin de
     /// modifications ni l'enregistrement ne valent quoi que ce soit : l'ecran ne
     /// montre pas encore le pupitre qu'on est en train de remonter.
@@ -74,7 +80,6 @@ struct Timers {
 
 pub struct App {
     ui: slint::Weak<AppWindow>,
-    gate_win: slint::Weak<GateWindow>,
     /// L'icone de la zone de notification. Elle survit a la fenetre : tant qu'elle
     /// est visible, la boucle d'evenements tourne.
     tray: slint::Weak<TrayIcon>,
@@ -90,13 +95,11 @@ impl App {
     /// timers.
     pub fn start(
         ui: &AppWindow,
-        gate_win: &GateWindow,
         tray: &TrayIcon,
         checks: &crate::preflight::Report,
     ) -> Rc<Self> {
         let app = Rc::new(App {
             ui: ui.as_weak(),
-            gate_win: gate_win.as_weak(),
             tray: tray.as_weak(),
             engine: audio::PwEngine::new(),
             models: Models {
@@ -132,6 +135,7 @@ impl App {
 
         app.refresh_settings();
         app.refresh_outputs();
+        app.refresh_inputs();
         app.refresh_mics();
 
         app.rebuild();
@@ -177,7 +181,7 @@ impl App {
 
     /// Remplit les menus A1..An et pointe chacun sur la sortie configuree.
     ///
-    /// Tous ont "— aucune —" en tete (liberer un emplacement fait partie du
+    /// Tous ont "— none —" en tete (liberer un emplacement fait partie du
     /// reglage), d'ou des index UI decales de 1. Une sortie configuree mais ABSENTE
     /// n'est dans aucun menu : elle est signalee "hors ligne" plutot que presentee
     /// comme un reglage vide — le cas normal d'un casque Bluetooth eteint.
@@ -185,7 +189,7 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let cfg = crate::config::current();
 
-        let mut labels = vec![SharedString::from("— aucune —")];
+        let mut labels = vec![SharedString::from("— none —")];
         labels.extend(devices.iter().map(|d| SharedString::from(&d.description)));
 
         let slots: Vec<OutputSlot> = cfg
@@ -211,22 +215,70 @@ impl App {
         *self.state.outputs.borrow_mut() = devices;
     }
 
-    /// Reflete la config des micros virtuels dans ⚙ et dans les strips. Rien ne
-    /// vient du materiel ici : `configured` suffit a decider si le bouton s'affiche.
+    /// Reflete le micro virtuel dans les strips. Il n'y en a qu'UN et son nom n'est
+    /// pas un reglage : rien ne vient du materiel ici, et rien n'est editable.
     pub(super) fn refresh_mics(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let cfg = crate::config::current();
         let slots: Vec<MicSlot> = cfg
             .mics
             .iter()
-            .enumerate()
-            .map(|(i, name)| MicSlot {
-                label: format!("B{}", i + 1).into(),
+            .map(|name| MicSlot {
+                // Une seule destination : la lettre suffit, le numero ne
+                // distinguerait rien.
+                label: "B".into(),
                 name: name.clone().into(),
                 configured: !name.is_empty(),
             })
             .collect();
         ui.set_mic_slots(ModelRc::from(Rc::new(VecModel::from(slots))));
+        ui.set_vmic_name(cfg.mics.first().cloned().unwrap_or_default().into());
+    }
+
+    /// Relit les entrees presentes et refait les menus IN 1..3.
+    pub(super) fn refresh_inputs(&self) {
+        self.apply_inputs(audio::devices::inputs());
+    }
+
+    /// Meme chose, mais uniquement si la liste a bouge — appele a chaque
+    /// reconstruction, pour la meme raison que son pendant `refresh_outputs_if_changed` :
+    /// reecrire les modeles des combos pour rien refermerait un menu ouvert.
+    pub(super) fn refresh_inputs_if_changed(&self) {
+        let devices = audio::devices::inputs();
+        if devices != *self.state.inputs.borrow() {
+            self.apply_inputs(devices);
+        }
+    }
+
+    /// Remplit les menus IN 1..3 et pointe chacun sur l'entree configuree. Meme
+    /// convention que les sorties : "— none —" en tete, index UI decales de 1, et
+    /// une entree configuree mais ABSENTE retombe sur 0 en etant signalee hors ligne.
+    fn apply_inputs(&self, devices: Vec<audio::Device>) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let cfg = crate::config::current();
+
+        let mut labels = vec![SharedString::from("— none —")];
+        labels.extend(devices.iter().map(|d| SharedString::from(&d.description)));
+
+        let slots: Vec<OutputSlot> = cfg
+            .inputs
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let found = devices.iter().position(|d| &d.name == name);
+                OutputSlot {
+                    label: format!("IN {}", i + 1).into(),
+                    index: found.map_or(0, |j| j as i32 + 1),
+                    configured: !name.is_empty(),
+                    present: found.is_some(),
+                }
+            })
+            .collect();
+
+        ui.set_input_options(ModelRc::from(Rc::new(VecModel::from(labels))));
+        ui.set_input_slots(ModelRc::from(Rc::new(VecModel::from(slots))));
+
+        *self.state.inputs.borrow_mut() = devices;
     }
 
     /// Compte les gates dont le micro n'existe plus. La liste vient de `pactl` et
@@ -247,6 +299,35 @@ impl App {
         ui.set_absent_strips(n as i32);
     }
 
+    /// Transmet a la fenetre la largeur de l'ecran qui la porte.
+    ///
+    /// La fenetre se dimensionne sur sa rangee de tranches (`rack-width`), mais une
+    /// rangee peut etre plus large que le bureau : sans cette borne, brancher une
+    /// carte a huit sorties pousserait ses derniers boutons hors de l'ecran, la ou
+    /// aucun geste ne va les chercher. Au-dela, la rangee DEFILE.
+    ///
+    /// Une seule fois : la fenetre native n'existe pas avant que le systeme ne
+    /// l'ait posee — `with_winit_window` ne repond donc rien au demarrage — et un
+    /// bureau ne change pas de taille en cours de session.
+    pub(super) fn fit_screen(self: &Rc<Self>) {
+        if self.state.screen_known.get() {
+            return;
+        }
+        let Some(ui) = self.ui.upgrade() else { return };
+        use slint::winit_030::WinitWindowAccessor;
+        let width = ui.window().with_winit_window(|w| {
+            w.current_monitor().map(|m| {
+                // Les moniteurs se mesurent en pixels physiques ; la fenetre, elle,
+                // raisonne en pixels logiques (mise a l'echelle du bureau).
+                m.size().width as f32 / w.scale_factor() as f32
+            })
+        });
+        let Some(Some(width)) = width else { return };
+        // Une marge : la fenetre a des bords, et le bureau une barre de taches.
+        ui.set_screen_width(width - 80.0);
+        self.state.screen_known.set(true);
+    }
+
     /// Range la console dans la zone de notification.
     ///
     /// L'appli continue de tourner — c'est l'icone du tray qui maintient la boucle
@@ -259,10 +340,10 @@ impl App {
     /// reviendrait a la detruire au milieu du traitement de son propre evenement
     /// de fermeture.
     pub(super) fn hide_to_tray(self: &Rc<Self>) {
-        // Le popup du gate est une fenetre a part : la laisser seule a l'ecran
-        // apres avoir range la console n'aurait aucun sens.
-        if let Some(w) = self.gate_win.upgrade() {
-            let _ = w.hide();
+        // Le tiroir FX se referme avec la console : il fait partie de la meme
+        // fenetre, mais le retrouver ouvert au retour n'aurait pas de sens.
+        if let Some(w) = self.ui.upgrade() {
+            w.set_fx_open(false);
         }
         timers::stop(self);
         // Et les VU-metres eux-memes : arreter les timers ne suffit pas, les flux de
@@ -290,6 +371,20 @@ impl App {
         }
         self.state
             .outputs
+            .borrow()
+            .get(i as usize)
+            .map(|d| d.name.clone())
+            .unwrap_or_default()
+    }
+
+    /// Le `node.name` derriere un index de menu d'ENTREE, meme decalage.
+    fn input_at(&self, index: i32, offset: i32) -> String {
+        let i = index - offset;
+        if i < 0 {
+            return String::new();
+        }
+        self.state
+            .inputs
             .borrow()
             .get(i as usize)
             .map(|d| d.name.clone())

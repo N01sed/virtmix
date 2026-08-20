@@ -1,23 +1,40 @@
 # VirtMix
 
 Table de mixage virtuelle pour PipeWire, façon Voicemeeter : une tranche par
-périphérique, des bus virtuels, et des micros virtuels que Discord ou OBS voient
-comme des entrées normales.
+entrée, des bus virtuels, et **un micro virtuel** que Discord ou OBS voient comme
+une entrée normale.
 
 ![La console VirtMix](assets/screenshot.png)
 
-Chaque tranche porte son fader, son mute, ses envois vers les sorties **A1..A5** et
-vers les micros virtuels (**B1, B2, B3**). Les envois sont indépendants : un même
-strip peut sortir en même temps sur l'interface audio, sur un casque Bluetooth et
-dans Discord. Les micros ont en plus un sélecteur de canal et une **chaîne d'effets**
-(bouton **FX**) : un **noise gate** puis un **compresseur**, dans cet ordre — le gate
-coupe le silence, le compresseur nivelle ce qui reste. Les deux viennent de
-`swh-plugins`, déjà requis, et se règlent en direct sans coupure.
+**La rangée ne montre que ce que tu as déclaré.** Les entrées **IN 1..3** et les
+sorties **A1..A5** se choisissent dans ⚙ ; tout le reste de ce que la machine
+expose — profils inutilisés d'une carte, boucles noyau, plomberie Bluetooth — reste
+en dehors. La fenêtre se dimensionne sur la rangée : sa largeur, c'est le nombre de
+tranches, et brancher un périphérique l'élargit toute seule.
 
-- **⚙** — tout ce qui se règle : les sorties A1..A5, les micros virtuels B1..B3,
+Chaque tranche porte son fader, son mute, ses envois vers les sorties **A1..A5** et
+vers le micro virtuel (**B**). Les envois sont indépendants : une même tranche peut
+sortir en même temps sur l'interface audio, sur un casque Bluetooth et dans Discord.
+Les entrées ont en plus un sélecteur de canal — utile sur une carte multicanal, le
+VU-mètre montre toujours le canal envoyé — et une **chaîne d'effets** (bouton **FX**) :
+un **noise gate** puis un **compresseur**, dans cet ordre — le gate coupe le silence,
+le compresseur nivelle ce qui reste. Les deux viennent de `swh-plugins`, déjà requis,
+et se règlent en direct sans coupure.
+
+Une sortie, elle, n'a pas d'envois : elle **est** la destination. Sa tranche montre
+son fader et son mute, rien d'autre.
+
+- **⚙** — tout ce qui se règle : les sorties A1..A5, les entrées IN 1..3,
   l'échantillonnage, la taille de buffer, l'export/import de la configuration, la
   **création de bus** et la matrice applications × bus.
 - **⟳** — relit tout (les périphériques, eux, apparaissent seuls).
+
+![Le panneau de réglages](assets/screenshot-settings.png)
+
+**Le micro virtuel n'est pas un réglage.** Il n'y en a qu'un, il s'appelle
+`micro-virtuel`, et c'est la sortie de l'application — sa raison d'être. Les
+applications mémorisent ce nom : le rendre modifiable reviendrait à pouvoir les
+couper toutes d'un coup. ⚙ le rappelle, en lecture seule.
 
 Fermer la fenêtre **range** VirtMix dans la zone de notification, comme Voicemeeter :
 l'appli continue de tourner, le câblage reste en place. Un clic sur l'icône rouvre la
@@ -55,7 +72,7 @@ Le tableau est là pour les autres distributions, et pour savoir ce qu'on instal
 | `pw-link`, `pw-cli`, `pw-loopback`, `pw-metadata` | `pipewire-bin` | `pipewire-utils` | `pipewire` |
 | `wpctl` | `wireplumber` | `wireplumber` | `wireplumber` |
 | les effets micro (`gate_1410.so`, `sc4m_1916.so`) | `swh-plugins` | `swh-plugins` | `swh-plugins` |
-| **compiler** | `cargo` `build-essential` `pkg-config` `libpipewire-0.3-dev` `libclang-dev` | `cargo` `gcc` `pkgconf-pkg-config` `pipewire-devel` `clang-devel` | `rust` `base-devel` `pipewire` `clang` |
+| **compiler** | `cargo` `build-essential` `pkg-config` `libpipewire-0.3-dev` `libclang-dev` `libfontconfig-dev` `libfreetype-dev` | `cargo` `gcc` `pkgconf-pkg-config` `pipewire-devel` `clang-devel` `fontconfig-devel` `freetype-devel` | `rust` `base-devel` `pipewire` `clang` `fontconfig` `freetype2` |
 
 Seuls les effets micro sont facultatifs : sans eux tout fonctionne, et le bouton **FX**
 est grisé plutôt qu'inerte. Ils vivent dans la même chaîne, donc c'est tout ou rien.
@@ -128,7 +145,7 @@ L'installeur note le dépôt d'où tu as compilé dans `~/.config/virtmix/source
 ## Configuration
 
 Tout le pupitre tient dans **un seul fichier**, `~/.config/virtmix/config.json` :
-les sorties, les micros virtuels, le moteur, les bus, et — c'est le point — les
+les sorties, les entrées, le micro virtuel, le moteur, les bus, et — c'est le point — les
 volumes, les canaux, les noise gates et **le routage**. Il est appliqué au
 démarrage : VirtMix remonte la table telle qu'elle était, câblage compris.
 
@@ -141,6 +158,7 @@ la carte affiche « ● non enregistré ».
 {
   "version": 2,
   "outputs": ["alsa_output.usb-Audient_iD14", "bluez_output.XX_XX_XX_XX_XX_XX.1"],
+  "inputs": ["alsa_input.usb-Audient_iD14"],
   "mics": ["micro-virtuel"],
   "engine": { "rate": 48000, "quantum": 512 },
   "buses": [
@@ -162,17 +180,21 @@ la carte affiche « ● non enregistré ».
   **emplacements fixes** : A2 reste A2 même si A1 est vide, pour qu'un bouton garde
   le même sens d'une session à l'autre. Une chaîne vide = emplacement libre, et le
   bouton correspondant disparaît des tranches.
-- `mics` — les micros virtuels **B1, B2, B3**, un `node.name` par emplacement.
-  S'ils n'existent pas sur la machine, VirtMix les fabrique. Mêmes emplacements
-  fixes ; B1 est toujours actif (`micro-virtuel` par défaut) et ne change jamais de
-  nom tout seul — les applications (Discord, OBS) le mémorisent par ce nom.
+- `inputs` — les entrées **IN 1..3**, mêmes emplacements fixes. **Une entrée qui n'y
+  figure pas n'a pas de tranche** : c'est ce qui garde la rangée propre sur une
+  machine qui expose dix sources dont deux servent.
+- `mics` — le micro virtuel. Un seul, toujours `micro-virtuel` : ce n'est plus un
+  réglage, les applications mémorisent ce nom. S'il n'existe pas sur la machine,
+  VirtMix le fabrique ; s'il est déjà déclaré dans ta propre configuration PipeWire,
+  c'est la tienne qui fait autorité. La clé reste une liste pour que le fichier garde
+  la même forme d'une version à l'autre.
 - `engine` — échantillonnage et taille de buffer forcés. `0` = automatique, et
   n'est alors pas imposé au démarrage.
 - `buses` — les bus que VirtMix doit **recréer** au lancement. Uniquement les
   siens : un `sink.*` déclaré dans ta propre configuration PipeWire n'y figure pas,
   il serait créé en double.
 - `strips` — une par nœud, désignée par son `node.name`. `sends` liste les
-  destinations actives par leur étiquette (`"A1"`, `"B2"`), ce qui rend le fichier
+  destinations actives par leur étiquette (`"A1"`, `"B1"`), ce qui rend le fichier
   lisible et retouchable à la main. `channel` et `gate` n'existent que sur une
   entrée.
 - `apps` — le Bus Mapper : quelle application joue sur quel bus.
@@ -184,9 +206,14 @@ reste visible, grisé, jusqu'à son retour. Seuls les bus font exception — Vir
 les fabrique, donc un bus qui n'est plus là est un bus supprimé.
 
 Le plus simple reste de ne pas éditer ce fichier : le panneau **⚙** propose les
-périphériques réellement présents pour les sorties, et un champ texte pour chaque
-micro virtuel. S'il devient illisible (une accolade oubliée), VirtMix le met de
-côté en `config.json.invalide` plutôt que de l'écraser.
+périphériques réellement présents, pour les sorties comme pour les entrées. S'il
+devient illisible (une accolade oubliée), VirtMix le met de côté en
+`config.json.invalide` plutôt que de l'écraser.
+
+**Mise à jour depuis une version antérieure à 1.2.0** : la clé `inputs` n'existait
+pas. Elle est alors remplie toute seule avec les entrées que le pupitre **routait
+déjà** — celles portant un envoi actif, donc celles qui servaient vraiment. Rien à
+faire à la main, et la section SOURCES ne se vide pas.
 
 ### Enregistrer, exporter, importer
 
@@ -213,7 +240,7 @@ ni un noise gate ne survivent autrement à un redémarrage :
 
 | Fichier | Quand | Ce que c'est |
 |---|---|---|
-| `~/.config/pipewire/pipewire.conf.d/60-virtmix-<micro>.conf` (un par B1/B2/B3 actif) | au premier lancement, si la machine n'a pas déjà ce micro virtuel | déclare le micro virtuel pour qu'il revienne à chaque démarrage |
+| `~/.config/pipewire/pipewire.conf.d/60-virtmix-micro-virtuel.conf` | au premier lancement, si la machine n'a pas déjà ce micro virtuel | déclare le micro virtuel pour qu'il revienne à chaque démarrage |
 | `~/.config/pipewire/filter-chain.conf.d/virtmix-gate-<micro>.conf` | à la première activation d'un gate sur un micro | le filter-chain LADSPA de ce micro |
 
 Ils portent tous les deux le préfixe `virtmix` et ne sont jamais écrits ailleurs.

@@ -35,49 +35,49 @@ pub const REQUIREMENTS: &[Requirement] = &[
     Requirement {
         what: "pipewire",
         package: "pipewire",
-        loses: "le serveur audio ne repond pas — rien ne peut fonctionner",
+        loses: "the audio server is not answering — nothing can work",
         level: Level::Fatal,
     },
     Requirement {
         what: "pactl",
         package: "pulseaudio-utils",
-        loses: "ni liste des peripheriques ni liste des applications",
+        loses: "no device list, no application list",
         level: Level::Fatal,
     },
     Requirement {
         what: "pw-link",
         package: "pipewire-bin",
-        loses: "aucun cablage possible : les boutons de routage n'auraient aucun effet",
+        loses: "no wiring possible: the routing buttons would do nothing",
         level: Level::Fatal,
     },
     Requirement {
         what: "wpctl",
         package: "wireplumber",
-        loses: "plus de reglage de volume ni de mute",
+        loses: "no volume and no mute control",
         level: Level::Fatal,
     },
     Requirement {
         what: "pw-loopback",
         package: "pipewire-bin",
-        loses: "creation de bus impossible",
+        loses: "bus creation unavailable",
         level: Level::Degraded,
     },
     Requirement {
         what: "pw-cli",
         package: "pipewire-bin",
-        loses: "les reglages du noise gate ne s'appliquent pas",
+        loses: "noise gate settings would not apply",
         level: Level::Degraded,
     },
     Requirement {
         what: "pw-metadata",
         package: "pipewire-bin",
-        loses: "echantillonnage et taille de buffer non modifiables",
+        loses: "sample rate and buffer size not adjustable",
         level: Level::Degraded,
     },
     Requirement {
         what: fx::PLUGIN_FILE,
         package: "swh-plugins",
-        loses: "noise gate indisponible",
+        loses: "noise gate unavailable",
         level: Level::Degraded,
     },
     // Le compresseur vit dans la MEME chaine que le gate : sa conf declare les deux
@@ -87,7 +87,7 @@ pub const REQUIREMENTS: &[Requirement] = &[
     Requirement {
         what: fx::COMP_PLUGIN_FILE,
         package: "swh-plugins",
-        loses: "compresseur indisponible",
+        loses: "compressor unavailable",
         level: Level::Degraded,
     },
 ];
@@ -148,10 +148,10 @@ impl Report {
         }
         let paquets = self.packages(Level::Fatal);
         format!(
-            "VirtMix ne peut pas demarrer : il manque de quoi parler a PipeWire.\n\n\
+            "VirtMix cannot start: what it needs to talk to PipeWire is missing.\n\n\
              {}\n\n\
-             Sur Debian / Ubuntu :\n    sudo apt install {}\n\n\
-             (Voir le README pour les autres distributions.)",
+             On Debian / Ubuntu:\n    sudo apt install {}\n\n\
+             (See the README for other distributions.)",
             lignes.join("\n"),
             paquets.join(" ")
         )
@@ -169,7 +169,7 @@ impl Report {
         }
         let quoi: Vec<&str> = manques.iter().map(|r| r.loses).collect();
         format!(
-            "⚠ {} — installer : {}",
+            "⚠ {} — install: {}",
             quoi.join(" · "),
             self.packages(Level::Degraded).join(" ")
         )

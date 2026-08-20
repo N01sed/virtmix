@@ -138,7 +138,7 @@ impl App {
         // relever. Le profil reste intact sur disque, ce qui vaut infiniment mieux
         // que de le remplacer par l'etat d'une machine qui ne repond pas.
         if !registry_repondu {
-            self.set_status("PipeWire n'a annoncé aucun nœud — profil non appliqué");
+            self.set_status("PipeWire announced no node — profile not applied");
             return;
         }
         self.apply_wiring();
@@ -153,7 +153,7 @@ impl App {
 
         let p = profile::current();
         if !p.strips.is_empty() || !p.buses.is_empty() {
-            self.set_status("profil appliqué");
+            self.set_status("profile applied");
         }
     }
 
@@ -202,7 +202,7 @@ impl App {
             // Le routage. Les envois ETEINTS comptent autant que les autres : un
             // bus vient d'etre cree avec `target.object` = A1, et son loopback s'y
             // est rebranche tout seul. Sans coupure explicite, un profil qui dit
-            // "ce bus ne sort pas sur A1" ne serait pas respecte.
+            // "this bus has no send to A1" ne serait pas respecte.
             let actuel = routing::active_sends(&s.node, s.is_source, &links);
             for (i, dst) in outputs.iter().enumerate() {
                 let on = s.outputs.get(i).copied().unwrap_or(false);
@@ -374,11 +374,11 @@ impl App {
         // pupitre : enregistrer maintenant conserverait un demi-etat par-dessus la
         // config qu'on est en train de remonter.
         if !self.state.applied.get() {
-            return self.set_status("profil pas encore appliqué — patiente un instant");
+            return self.set_status("profile not applied yet — hold on a moment");
         }
         match profile::commit(&self.capture()) {
             Ok(()) => {
-                self.set_status("configuration enregistrée");
+                self.set_status("config saved");
                 self.refresh_dirty();
             }
             Err(e) => self.set_status(&e),
@@ -386,13 +386,18 @@ impl App {
     }
 
     /// Les tranches conservees pour un nœud absent, telles que ⚙ les propose au
-    /// menage. La liste des nœuds presents vient de l'affichage : c'est deja le
-    /// releve du graphe, et il fait autorite sur ce qui existe.
+    /// menage.
+    ///
+    /// La liste des nœuds presents vient du GRAPHE, pas de l'affichage. La rangee
+    /// ne montre plus tout ce qui existe — un sink materiel sans emplacement n'y a
+    /// pas sa place (cf. `shows_in_rack`) — et le lire a travers elle reviendrait a
+    /// proposer d'oublier les reglages d'un peripherique pourtant branche.
     pub(super) fn absent_strips(&self) -> Vec<String> {
-        let strips = &self.models.strips;
-        let presents: Vec<String> = (0..strips.row_count())
-            .filter_map(|i| strips.row_data(i))
-            .map(|s| s.node_name.to_string())
+        let presents: Vec<String> = self
+            .engine
+            .nodes()
+            .iter()
+            .map(|n| n.name.clone())
             .collect();
         profile::absent_strips(&presents)
     }
@@ -405,7 +410,7 @@ impl App {
         profile::forget_strips(&absents);
         self.refresh_orphans();
         self.refresh_dirty();
-        self.set_status(&format!("{} réglage(s) oublié(s) — à enregistrer", absents.len()));
+        self.set_status(&format!("{} setting(s) dropped — save to keep it", absents.len()));
     }
 
     /// Met a jour le temoin « modifications non enregistrees ».
@@ -434,7 +439,7 @@ impl App {
     pub(super) fn export_profile(&self, path: &str) {
         let Some(dest) = self.chosen_path(path) else { return };
         match profile::export(&dest, &self.capture()) {
-            Ok(()) => self.set_status(&format!("exporté vers {}", dest.display())),
+            Ok(()) => self.set_status(&format!("exported to {}", dest.display())),
             Err(e) => self.set_status(&e),
         }
     }
@@ -454,7 +459,7 @@ impl App {
             Err(e) => return self.set_status(&e),
         };
         self.adopt(p);
-        self.set_status(&format!("import de {}…", src.display()));
+        self.set_status(&format!("importing {}…", src.display()));
     }
 
     /// Prend un profil et remonte tout ce qui en decoule.
@@ -463,10 +468,7 @@ impl App {
         // l'application, l'ecran montre l'ANCIEN pupitre.
         self.state.applied.set(false);
         profile::adopt(p);
-        config::init(
-            &audio::devices::outputs(),
-            &audio::devices::default_output(),
-        );
+        config::init(&audio::hardware(), &profile::routed_sources());
         audio::vmic::ensure_all(&config::mics());
 
         self.refresh_outputs();
@@ -478,7 +480,7 @@ impl App {
     /// Le chemin saisi, `~` developpe. Vide = rien a faire, et on le dit.
     fn chosen_path(&self, path: &str) -> Option<PathBuf> {
         if path.trim().is_empty() {
-            self.set_status("indiquer un chemin de fichier");
+            self.set_status("enter a file path");
             return None;
         }
         Some(profile::expand(path))
@@ -534,7 +536,7 @@ pub(super) fn pick_file(save: bool, suggestion: &str) -> Option<String> {
     };
 
     // Un dialogue annule sort en erreur avec une sortie vide, ce qui donne deja
-    // "rien de choisi".
+    // "nothing selected".
     let out = std::process::Command::new(prog)
         .args(&args)
         .output()

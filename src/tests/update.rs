@@ -3,9 +3,9 @@ use super::*;
 #[test]
 fn les_messages_disent_combien() {
     // Un nombre rend l'annonce credible ; "des mises a jour" ne dit rien.
-    assert_eq!(Status::UpToDate.message(), "à jour");
-    assert_eq!(Status::Available(1).message(), "1 mise à jour disponible");
-    assert_eq!(Status::Available(4).message(), "4 mises à jour disponibles");
+    assert_eq!(Status::UpToDate.message(), "up to date");
+    assert_eq!(Status::Available(1).message(), "1 update available");
+    assert_eq!(Status::Available(4).message(), "4 updates available");
 }
 
 #[test]

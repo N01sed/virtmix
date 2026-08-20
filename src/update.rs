@@ -34,11 +34,11 @@ impl Status {
     /// Le message tel qu'il s'affiche dans le panneau.
     pub fn message(&self) -> String {
         match self {
-            Status::UpToDate => "à jour".to_string(),
-            Status::Available(1) => "1 mise à jour disponible".to_string(),
-            Status::Available(n) => format!("{n} mises à jour disponibles"),
-            Status::NoSource => "sources introuvables — mise à jour manuelle".to_string(),
-            Status::Failed(e) => format!("vérification impossible : {e}"),
+            Status::UpToDate => "up to date".to_string(),
+            Status::Available(1) => "1 update available".to_string(),
+            Status::Available(n) => format!("{n} updates available"),
+            Status::NoSource => "sources not found — update by hand".to_string(),
+            Status::Failed(e) => format!("check failed: {e}"),
         }
     }
 
@@ -93,7 +93,7 @@ pub fn check() -> Status {
         Ok(n) => match n.trim().parse::<u32>() {
             Ok(0) => Status::UpToDate,
             Ok(n) => Status::Available(n),
-            Err(_) => Status::Failed("réponse de git illisible".to_string()),
+            Err(_) => Status::Failed("unreadable git output".to_string()),
         },
         Err(e) => Status::Failed(e),
     }
@@ -105,10 +105,10 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
         .arg(dir)
         .args(args)
         .output()
-        .map_err(|e| format!("git introuvable ({e})"))?;
+        .map_err(|e| format!("git not found ({e})"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        return Err(err.lines().next().unwrap_or("échec").trim().to_string());
+        return Err(err.lines().next().unwrap_or("failed").trim().to_string());
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -123,11 +123,11 @@ pub fn apply() -> String {
     };
     let script = match write_script(&dir) {
         Ok(p) => p,
-        Err(e) => return format!("mise à jour impossible : {e}"),
+        Err(e) => return format!("update failed: {e}"),
     };
     match open_terminal(&script) {
-        Some(term) => format!("mise à jour lancée dans {term} — relance VirtMix ensuite"),
-        None => "aucun terminal trouvé — lance ./assets/install.sh à la main".to_string(),
+        Some(term) => format!("update started in {term} — restart VirtMix afterwards"),
+        None => "no terminal found — run ./assets/install.sh yourself".to_string(),
     }
 }
 
@@ -139,13 +139,13 @@ fn write_script(dir: &Path) -> std::io::Result<PathBuf> {
         r#"#!/bin/sh
 set -e
 cd "{}"
-echo "== Mise a jour de VirtMix =="
+echo "== VirtMix update =="
 echo
 git pull --ff-only
 echo
 ./assets/install.sh --skip-deps -y
 echo
-echo "Termine. Ferme VirtMix (icone de la zone de notification > Fermer) puis relance-le."
+echo "Done. Close VirtMix (tray icon > Close VirtMix), then start it again."
 echo
 printf "Appuie sur Entree pour fermer cette fenetre..."
 read _

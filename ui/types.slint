@@ -21,6 +21,21 @@ export struct Strip {
     // s'affiche comme un bus (elle a son propre fader) : sans ca, elle proposerait un
     // bouton pour se router sur elle-meme.
     output-self: int,
+    // Nature de la tranche : ce qui decide de sa couleur, de son etiquette de type
+    // et de sa place dans la rangee (les valeurs sont ordonnees comme les sections
+    // de la console) :
+    //   0 entree materielle · 1 application · 2 bus · 3 sortie · 4 micro virtuel
+    // La valeur 1 est reservee : les tranches d'application arrivent avec le
+    // routage par flux.
+    kind: int,
+    // false = reglage conserve pour un peripherique qui n'est pas la (casque
+    // Bluetooth eteint) : la tranche s'affiche grisee et inerte, plutot que de
+    // disparaitre et de laisser croire que le reglage est perdu.
+    present: bool,
+    // Index de l'emplacement de micro virtuel que ce strip EST lui-meme, ou -1.
+    // Pendant d'`output-self` : un micro virtuel ne se propose pas de s'envoyer
+    // dans lui-meme.
+    mic-self: int,
     mic-channels: int,  // nb de canaux d'entree du micro (0 si pas un micro)
     mic-channel: int,   // canal du micro selectionne pour le retour / l'envoi
     fx-active: bool,    // true = un effet au moins est actif sur ce micro (gate ou compresseur)

@@ -251,6 +251,14 @@ verifier_prerequis() {
   pkg-config --exists libpipewire-0.3 2>/dev/null \
                                        || besoin "les en-tetes de PipeWire"       libpipewire-0.3-dev pipewire-devel      obligatoire
   libclang_presente                    || besoin "libclang (bindgen)"             libclang-dev        clang-devel         obligatoire
+  # Slint dessine son texte avec fontconfig + freetype : le binaire les lie
+  # vraiment (`ldd` les montre). Sans elles, la compilation s'arrete au fond de
+  # cargo sur une panique de `yeslogic-fontconfig-sys` — un message qui ne nomme
+  # aucun paquet, et c'est exactement ce que cet installeur existe pour eviter.
+  pkg-config --exists fontconfig 2>/dev/null \
+                                       || besoin "fontconfig (rendu du texte)"    libfontconfig-dev   fontconfig-devel    obligatoire
+  pkg-config --exists freetype2 2>/dev/null \
+                                       || besoin "freetype (rendu du texte)"      libfreetype-dev     freetype-devel      obligatoire
 }
 
 gestionnaire() {

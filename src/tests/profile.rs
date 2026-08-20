@@ -42,6 +42,7 @@ fn profile(buses: &[Bus], strips: &[Strip]) -> Profile {
     Profile {
         slots: Config {
             mics: vec!["micro-virtuel".into()],
+            inputs: vec!["micro-usb".into()],
             outputs: vec!["casque".into()],
         },
         engine: Engine {
@@ -91,10 +92,11 @@ fn aller_retour_complet() {
 #[test]
 fn les_envois_s_ecrivent_par_etiquette() {
     // Le fichier se lit et se retouche a la main : "A1", pas [true, false, ...].
-    let s = routed("micro", true, &["A3", "B2"]);
+    // "B1" est le seul envoi micro possible depuis qu'il n'y a qu'un micro virtuel.
+    let s = routed("micro", true, &["A3", "B1"]);
     let texte = to_json(&profile(&[], &[s]));
     assert!(texte.contains("\"A3\""), "{texte}");
-    assert!(texte.contains("\"B2\""), "{texte}");
+    assert!(texte.contains("\"B1\""), "{texte}");
 }
 
 #[test]

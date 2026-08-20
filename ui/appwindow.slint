@@ -3,28 +3,87 @@
 // C'est aussi le point d'entree compile par `build.rs` : les autres fenetres sont
 // re-exportees ici pour que `slint::include_modules!` les genere toutes.
 
-import { LineEdit, ScrollView, ComboBox } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Palette } from "theme.slint";
-import { FlatButton, SettingsCard } from "widgets.slint";
+import { FlatButton, SettingsCard, Field, Select, Btn, Dot, SectionLabel, Panel, Check } from "widgets.slint";
+import { Palette, Type, StripMetrics } from "theme.slint";
 import { StripView } from "strip.slint";
 import { MatrixPanel } from "matrix.slint";
+import { FxDrawer } from "fx.slint";
 import { Strip, OutputSlot, MicSlot, MatrixRow } from "types.slint";
 
-export { GateWindow } from "gate.slint";
 export { PreflightWindow } from "preflight.slint";
 export { TrayIcon } from "tray.slint";
 export { Strip, OutputSlot, MicSlot, MatrixCell, MatrixRow } from "types.slint";
 
 export component AppWindow inherits Window {
     title: "VirtMix Console";
-    preferred-width: 1360px;
+
+    // ---- Largeur : la fenetre EST la rangee de tranches ----
+    //
+    // Une console materielle n'a pas de bord vide : sa largeur, c'est le nombre de
+    // tranches. Ici cette largeur est CALCULEE, jamais choisie, et la fenetre s'y
+    // ajuste toute seule des qu'une tranche apparait ou disparait.
+    //
+    // Le mecanisme : `min-width` et `max-width` sont des liaisons, pas des
+    // constantes. Quand `strips` change, elles changent, et le backend redimensionne
+    // la fenetre pour satisfaire les nouvelles contraintes
+    // (`adjust_window_size_to_satisfy_constraints`). Aucun code Rust n'a besoin
+    // d'appeler `set_size`.
+    //
+    // La formule ne depend QUE du modele — jamais de `root.width` — sans quoi la
+    // fenetre se dimensionnerait sur ce qui se dimensionne sur elle (la boucle de
+    // liaison deja rencontree en phase 3, cf. UI_REDESIGN).
+    //
+    //   1px de rembourrage a gauche + a droite, 1px de filet entre deux tranches,
+    //   160px par tranche, et 5px d'ecart entre SOURCES et le reste.
+    //     = 161 x n + 1 + (5 si la section SOURCES n'est ni vide ni totale)
+    out property <length> rack-width:
+        root.strips.length * StripMetrics.pitch + 1px
+        + (root.sources-count > 0 && root.sources-count < root.strips.length
+            ? StripMetrics.section-gap : 0px);
+
+    // La largeur de l'ecran, posee une fois par le Rust (cf. `App::fit_screen`).
+    // Par defaut « pas de limite connue » : mieux vaut une fenetre trop large une
+    // image que la brider a une valeur inventee.
+    in property <length> screen-width: 100000px;
+
+    // Ce que la fenetre fait vraiment de la largeur voulue. Deux bornes :
+    //   - en bas, de quoi poser la barre du haut en entier (nom, moteur, ENREGISTRER,
+    //     les deux icones) ; c'est aussi le minimum des quadrants de la page
+    //     reglages, deux fois 360px plus leur filet ;
+    //   - en haut, l'ecran. Au-dela, la rangee DEFILE (ScrollView) au lieu de
+    //     pousser la fenetre hors du bureau.
+    property <length> console-width: clamp(root.rack-width, 721px, root.screen-width);
+
+    // La page REGLAGES ne se dimensionne PAS sur la rangee : ses quadrants sont
+    // dessines pour ~1260px et n'ont rien a voir avec le nombre de tranches. Elle
+    // garde donc sa largeur propre, et la fenetre reprend celle de la console en
+    // revenant. C'est le meme geste que pour une tranche qui apparait : la fenetre
+    // suit ce qu'elle montre.
+    property <length> settings-width: clamp(1260px, 721px, root.screen-width);
+
+    property <length> fit-width: root.show-settings ? root.settings-width : root.console-width;
+
+    preferred-width: root.fit-width;
+    min-width: root.fit-width;
+    max-width: root.fit-width;
+
     preferred-height: 720px;
-    min-width: 720px;
     min-height: 560px;
     background: Palette.bg;
+    // Police unique du systeme graphique. Embarquee via `ui/fonts` : elle n'est
+    // pas supposee installee sur la machine.
+    default-font-family: "IBM Plex Mono";
+    default-font-size: 11px;
 
     in property <[Strip]> strips;
     in property <[float]> levels;
+    // Nombre de tranches de la section SOURCES (entrees materielles, puis
+    // applications). La rangee etant triee par nature, tout ce qui suit appartient a
+    // la seconde section : c'est le seul chiffre dont l'ecran a besoin pour poser le
+    // bandeau et l'ecart entre les deux zones.
+    in property <int> sources-count;
     in-out property <string> new-bus-name;
 
     // ---- Mode degrade : ce que cette machine ne sait pas faire ----
@@ -49,7 +108,14 @@ export component AppWindow inherits Window {
 
     // ---- Micros virtuels B1..Bn : pas de peripherique a choisir, juste un nom ----
     in property <[MicSlot]> mic-slots;
-    callback set-mic(int, string);      // (emplacement, nom demande)
+    // Le nom du micro virtuel : une INFORMATION, plus un reglage. C'est la sortie
+    // de l'application, pas un peripherique parmi d'autres.
+    in property <string> vmic-name;
+    // Les entrees materielles IN 1..3 — le pendant exact des sorties A1..A5, meme
+    // structure de slot et meme convention d'index (0 = « aucune »).
+    in property <[OutputSlot]> input-slots;
+    in property <[string]> input-options;
+    callback set-input(int, int);       // (emplacement, index dans le menu)
 
     // ---- Panneau moteur audio (echantillonnage / buffer / redemarrage) ----
     in property <[string]> rate-options;
@@ -59,6 +125,12 @@ export component AppWindow inherits Window {
     in property <int> eff-rate;      // Hz effectifs (pour la latence affichee)
     in property <int> eff-quantum;   // frames effectifs
     property <bool> show-settings: false;
+    // Onglet courant de la page reglages : 0 materiel, 1 bus mapper.
+    property <int> settings-tab: 0;
+    // Lancement avec la session. Le tray porte deja la meme bascule : les deux
+    // commandes pilotent le meme reglage.
+    in property <bool> autostart;
+    callback toggle-autostart();
     property <bool> confirm-full: false; // confirmation du redemarrage complet
 
     // ---- Bus Mapper : applications (lignes) -> bus (colonnes) ----
@@ -102,7 +174,45 @@ export component AppWindow inherits Window {
     // Sorties : (emplacement, node-name, is-source, on)
     callback route-to-output(int, string, bool, bool);
     callback set-mic-channel(string, int);  // choisir le canal d'un micro : node-name, index
-    callback open-gate(string, string); // ouvre le popup Gate : node-name, nom affiche
+    callback open-gate(string, string); // ouvre le tiroir FX : node-name, nom affiche
+
+    // ---- Chaine d'effets (tiroir FX) ----
+    // Ces reglages vivaient dans une fenetre a part. Ils sont remontes ici parce que
+    // le tiroir fait partie de la fenetre : un gate se regle en ecoutant, donc en
+    // gardant la console sous les yeux.
+    // `in-out` : l'ecran l'ouvre au clic sur FX, et le code Rust le referme
+    // (suppression de la chaine, rangement dans le tray).
+    in-out property <bool> fx-open: false;
+    in-out property <string> fx-node;      // node.name du micro en cours de reglage
+    in property <string> fx-display;       // son nom affiche
+    // Les valeurs de depart comptent : le tiroir peut s'afficher avant que l'appli
+    // n'ait relu les reglages du micro, et des curseurs tous a zero donneraient a
+    // croire que la chaine est reglee ainsi.
+    in-out property <bool> gate-enabled;
+    in-out property <float> gate-threshold: -40;
+    in-out property <float> gate-attack: 20;
+    in-out property <float> gate-hold: 200;
+    in-out property <float> gate-decay: 200;
+    in-out property <float> gate-range: -60;
+    in-out property <float> gate-lf: 80;
+    in-out property <float> gate-hf: 15000;
+    in property <float> lf-min: 34;
+    in property <float> lf-max: 4800;
+    in property <float> hf-min: 240;
+    in property <float> hf-max: 23520;
+    in property <bool> gate-created;
+    in-out property <bool> comp-enabled;
+    in-out property <float> comp-threshold: -18;
+    in property <float> comp-threshold-min: -60;
+    in-out property <float> comp-ratio: 3;
+    in-out property <float> comp-attack: 10;
+    in-out property <float> comp-release: 150;
+    in-out property <float> comp-knee: 3;
+    in-out property <float> comp-makeup: 6;
+    in-out property <bool> confirm-remove: false;
+    callback gate-changed();
+    callback comp-changed();
+    callback gate-remove();
     callback create-bus(string);
     callback remove-bus(string);
     callback refresh();
@@ -125,39 +235,63 @@ export component AppWindow inherits Window {
         spacing: 0px;
 
         // ---- Barre du haut ----
-        Rectangle {
-            height: 52px;
-            background: Palette.panel;
-            border-width: 0px;
+        // Le nom, l'etat du moteur, et les seuls gestes qui ne sont pas des reglages.
+        // ENREGISTRER y monte : rien ne se sauvant tout seul, l'oubli est le seul
+        // vrai risque de l'application, et il ne doit pas se cacher dans un volet.
+        if !root.show-settings: Rectangle {
+            background: Palette.bg;
             Rectangle {
                 y: parent.height - 1px;
                 width: parent.width;
                 height: 1px;
-                background: Palette.bevel;
+                background: Palette.grid;
             }
             HorizontalLayout {
-                padding: 12px;
-                spacing: 8px;
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 10px;
                 Text {
-                    text: "VirtMix Console";
+                    text: "VIRTMIX";
                     color: Palette.text;
-                    font-size: 16px;
-                    font-weight: 800;
-                    letter-spacing: 1px;
+                    font-size: Type.title;
+                    font-weight: 700;
+                    letter-spacing: Type.title-ls;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "PIPEWIRE " + root.eff-rate + " / " + root.eff-quantum;
+                    color: Palette.text-hint;
+                    font-size: Type.body;
+                    font-weight: 500;
+                    letter-spacing: Type.micro-ls;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
-                // La barre du haut ne porte plus que les deux commandes qui ne sont
-                // pas des reglages : ouvrir le volet, et relire. Creer un bus est un
-                // reglage — il vit dans ⚙, avec la matrice qui montre les bus.
-                FlatButton {
-                    width: 36px;
-                    text: "⚙";
+                // Le temoin passe avant le bouton : c'est l'information, le bouton
+                // n'est que le geste.
+                if root.profile-dirty: Dot {
+                    label: "UNSAVED";
+                    accent: Palette.amber;
+                }
+                Btn {
+                    primary: root.profile-dirty;
+                    label: "SAVE CONFIG";
+                    font-size: Type.label;
+                    letter-spacing: Type.label-ls;
+                    clicked => { root.save-profile(); }
+                }
+                Btn {
+                    width: 30px;
+                    label: "⚙";
+                    active: root.show-settings;
+                    accent: #ffffff;
                     clicked => { root.show-settings = !root.show-settings; }
                 }
-                FlatButton {
-                    width: 36px;
-                    text: "⟳";
+                Btn {
+                    width: 30px;
+                    label: "⟳";
                     clicked => { root.refresh(); }
                 }
             }
@@ -174,7 +308,7 @@ export component AppWindow inherits Window {
                 padding-left: 12px;
                 padding-right: 12px;
                 Text {
-                    text: "⚠ PipeWire ne repond plus — l'affichage est fige. Relancer le service, puis VirtMix.";
+                    text: "⚠ PipeWire is not answering — this display is frozen. Restart the service, then VirtMix.";
                     color: white;
                     font-size: 12px;
                     font-weight: 700;
@@ -210,372 +344,492 @@ export component AppWindow inherits Window {
             }
         }
 
-        // ---- Volet reglages (repliable via ⚙) ----
-        //
-        // Une rangee de cartes, pas une pile de lignes : sorties, micros et moteur
-        // sont trois sujets independants, ils tiennent cote a cote et laissent la
-        // place du Bus Mapper a droite. Empiles, ils faisaient un volet de plus de
-        // 500px qui repoussait les strips hors de la fenetre.
-        //
-        // Aucune hauteur n'est calculee ici : `vertical-stretch: 0` demande a la
-        // colonne principale de donner au volet ce que la plus haute carte reclame,
-        // et les strips prennent le reste.
+        // ---- En-tete de la page reglages ----
+        // Il REMPLACE la barre du haut : on est ailleurs, et le chemin du retour
+        // doit etre la premiere chose que l'oeil trouve.
         if root.show-settings: Rectangle {
-            vertical-stretch: 0;
-            background: Palette.panel;
+            background: Palette.bg;
             Rectangle {
                 y: parent.height - 1px;
                 width: parent.width;
                 height: 1px;
-                background: Palette.bevel;
+                background: Palette.grid;
             }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 12px;
+                Btn {
+                    label: "← CONSOLE";
+                    clicked => { root.show-settings = false; }
+                }
+                Text {
+                    text: "SETTINGS";
+                    color: Palette.text;
+                    font-size: Type.title;
+                    font-weight: 700;
+                    letter-spacing: Type.title-ls;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                // Les onglets : deux boutons colles par un filet d'un pixel, l'actif
+                // en blanc plein. Pas de soulignement — le systeme graphique n'en a pas.
+                Rectangle {
+                    background: Palette.grid;
+                    HorizontalLayout {
+                        padding: 1px;
+                        spacing: 1px;
+                        Btn {
+                            label: "HARDWARE";
+                            primary: root.settings-tab == 0;
+                            clicked => { root.settings-tab = 0; }
+                        }
+                        Btn {
+                            label: "BUS MAPPER";
+                            primary: root.settings-tab == 1;
+                            clicked => { root.settings-tab = 1; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- Page reglages ----
+        //
+        // Une PAGE, et non plus un volet au-dessus des tranches : les reglages ne
+        // s'ajustent pas en regardant bouger les VU-metres, et un volet de cette
+        // taille repoussait la console hors de la fenetre. Deux onglets, parce que
+        // le materiel et le routage des applications sont deux sujets differents.
+        //
+        // Les quadrants sont poses sur un fond de grille : le filet d'un pixel qui
+        // les separe est ce fond qui transparait, exactement comme entre les tranches.
+        if root.show-settings: Rectangle {
+            vertical-stretch: 1;
+            background: Palette.grid;
 
             VerticalLayout {
-            padding: 0px;
-            spacing: 0px;
+                padding: 0px;
+                spacing: 1px;
 
-            HorizontalLayout {
-                padding: 12px;
-                spacing: 10px;
+                // ================================ HARDWARE
+                // Une grille, et non deux rangees independantes : les colonnes
+                // d'une `GridLayout` sont communes a toutes ses rangees, ce qui est
+                // exactement ce qu'on veut ici. Empilees, deux `HorizontalLayout` se
+                // partagent chacune selon la longueur de SON contenu, et les quadrants
+                // ne se coupent pas au meme endroit d'une rangee a l'autre.
+                if root.settings-tab == 0: GridLayout {
+                    spacing: 1px;
 
-                // ---- Ou sort le son : les peripheriques presents sur CETTE machine ----
-                // Un emplacement peut rester sur "aucune" — les strips masquent
-                // alors le bouton correspondant.
-                SettingsCard {
-                    width: 280px;
-                    title: "SORTIES";
-                    VerticalLayout {
-                        padding: 10px;
-                        spacing: 6px;
-                        alignment: start;
+                    Row {
 
-                        for slot[i] in root.output-slots: HorizontalLayout {
-                            height: 30px;
-                            spacing: 8px;
-                            alignment: start;
-
-                            Text {
-                                width: 24px;
-                                text: slot.label;
-                                color: Palette.text-dim;
-                                font-size: 11px;
-                                font-weight: 700;
-                                vertical-alignment: center;
+                        // ---- Ou sort le son : les peripheriques presents sur CETTE machine ----
+                        // Un emplacement peut rester sur « aucune » — les tranches
+                        // montrent alors sa case vide.
+                        Panel {
+                            // Moitie exacte, et de facon deterministe : une colonne se
+                            // partage a partir du MINIMUM de son contenu, puis le reste
+                            // se distribue selon les facteurs d'etirement. Deux minimums
+                            // egaux + deux etirements egaux = deux moities, quelle que
+                            // soit la longueur des libelles. 360px x 2 = la largeur
+                            // minimale de la fenetre, donc rien ne deborde jamais.
+                            // (Calculer la largeur sur `root.width` marcherait aussi,
+                            // mais formerait une boucle de liaison : la fenetre se
+                            // dimensionne sur ses enfants.)
+                            min-width: 360px;
+                            // Preference neutralisee : sinon la colonne se dimensionne
+                            // sur la longueur des noms qu'elle contient.
+                            preferred-width: 0px;
+                            horizontal-stretch: 1;
+                            title: "OUTPUTS A1–A5";
+                            accent: Palette.green;
+                            VerticalLayout {
+                                spacing: 5px;
+                                alignment: start;
+                                for slot[i] in root.output-slots: HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        width: 22px;
+                                        text: slot.label;
+                                        color: slot.configured ? Palette.text-dim : Palette.text-off;
+                                        font-size: Type.body;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    Select {
+                                        horizontal-stretch: 1;
+                                        model: root.output-options;
+                                        current-index: slot.index;
+                                        selected(idx, v) => { root.set-output(i, idx); }
+                                    }
+                                    // Configure mais absent : on le dit, plutot que
+                                    // de laisser croire a un reglage perdu.
+                                    Text {
+                                        width: 50px;
+                                        text: (slot.configured && !slot.present) ? "offline" : "";
+                                        color: Palette.amber;
+                                        font-size: Type.body;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                    }
+                                }
                             }
-                            combo := ComboBox {
-                                width: 170px;
-                                model: root.output-options;
-                                current-index: slot.index;
-                                selected(v) => { root.set-output(i, combo.current-index); }
+                        }
+
+                        // ---- Les entrees materielles, le micro virtuel, puis le moteur ----
+                        // Le pendant des sorties : la rangee ne montre que les entrees
+                        // declarees ici. Ce que la machine expose par ailleurs — profils
+                        // inutilises d'une carte, boucles noyau, plomberie Bluetooth —
+                        // n'a pas a encombrer la table.
+                        Panel {
+                            min-width: 360px;
+                            // Preference neutralisee : sinon la colonne se dimensionne
+                            // sur la longueur des noms qu'elle contient.
+                            preferred-width: 0px;
+                            horizontal-stretch: 1;
+                            title: "HARDWARE INPUTS IN 1–3";
+                            accent: Palette.cyan;
+                            VerticalLayout {
+                                spacing: 5px;
+                                alignment: start;
+                                for slot[i] in root.input-slots: HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        width: 34px;
+                                        text: slot.label;
+                                        color: slot.configured ? Palette.text-dim : Palette.text-off;
+                                        font-size: Type.body;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    Select {
+                                        horizontal-stretch: 1;
+                                        model: root.input-options;
+                                        current-index: slot.index;
+                                        selected(idx, v) => { root.set-input(i, idx); }
+                                    }
+                                    Text {
+                                        width: 50px;
+                                        text: (slot.configured && !slot.present) ? "offline" : "";
+                                        color: Palette.amber;
+                                        font-size: Type.body;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Rectangle { height: 8px; }
+
+                                // Le micro virtuel : ce que la table PRODUIT. Un seul,
+                                // et son nom n'est pas un choix — les applications le
+                                // memorisent, le renommer les couperait toutes.
+                                Text {
+                                    text: "VIRTUAL MIC";
+                                    color: Palette.text-dim;
+                                    font-size: Type.micro;
+                                    font-weight: 700;
+                                    letter-spacing: Type.micro-ls;
+                                }
+                                Text {
+                                    text: "« " + root.vmic-name + " » — seen by apps as your microphone";
+                                    color: Palette.text-off;
+                                    font-size: Type.body;
+                                    font-weight: 500;
+                                    wrap: word-wrap;
+                                }
+
+                                Rectangle { height: 8px; }
+
+                                Text {
+                                    text: "ENGINE";
+                                    color: Palette.text-dim;
+                                    font-size: Type.micro;
+                                    font-weight: 700;
+                                    letter-spacing: Type.micro-ls;
+                                }
+                                // Ces deux reglages passent par pw-metadata : sans lui,
+                                // les choisir n'aurait aucun effet sur le moteur.
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Select {
+                                        horizontal-stretch: 1;
+                                        enabled: root.engine-tunable;
+                                        model: root.rate-options;
+                                        current-index: root.rate-index;
+                                        selected(idx, v) => { root.set-rate(v); }
+                                    }
+                                    Select {
+                                        horizontal-stretch: 1;
+                                        enabled: root.engine-tunable;
+                                        model: root.buffer-options;
+                                        current-index: root.buffer-index;
+                                        selected(idx, v) => { root.set-quantum(v); }
+                                    }
+                                }
+                                Text {
+                                    text: "≈ " + round(root.eff-quantum * 1000.0 / clamp(root.eff-rate, 1, 1000000)) + " ms latency";
+                                    color: Palette.text-off;
+                                    font-size: Type.body;
+                                    font-weight: 500;
+                                }
+                                // Doux : re-applique le routage (WirePlumber) sans
+                                // couper les applications.
+                                Btn {
+                                    label: "↻ RESTART ROUTING";
+                                    clicked => { root.confirm-full = false; root.restart-engine(); }
+                                }
+                                // Complet : coupe tout. Confirmation en deux temps,
+                                // et en rouge — c'est une commande qui fait mal.
+                                Btn {
+                                    active: root.confirm-full;
+                                    accent: Palette.red;
+                                    label: root.confirm-full ? "⚠ CONFIRM — APPS WILL CUT" : "⏻ FULL RESTART";
+                                    clicked => {
+                                        if (root.confirm-full) {
+                                            root.confirm-full = false;
+                                            root.restart-full();
+                                        } else {
+                                            root.confirm-full = true;
+                                        }
+                                    }
+                                }
                             }
-                            // Un peripherique configure mais absent : on le dit,
-                            // plutot que de laisser croire a un reglage perdu.
-                            Text {
-                                text: (slot.configured && !slot.present) ? "hors ligne" : "";
-                                color: Palette.accent-a1;
-                                font-size: 10px;
-                                font-weight: 700;
-                                vertical-alignment: center;
+                        }
+                    }
+
+                    Row {
+                        // ---- Les bus : ce que l'appli fabrique elle-meme ----
+                        // La suppression vit ici, et non plus en pied de tranche : on
+                        // retire un bus en le voyant dans la liste de ceux qui existent.
+                        Panel {
+                            min-width: 360px;
+                            // Preference neutralisee : sinon la colonne se dimensionne
+                            // sur la longueur des noms qu'elle contient.
+                            preferred-width: 0px;
+                            horizontal-stretch: 1;
+                            title: "BUSES";
+                            accent: Palette.amber;
+                            hint: root.bus-status;
+                            VerticalLayout {
+                                spacing: 0px;
+                                alignment: start;
+
+                                // TOUS les bus sont listes : c'est la liste de ce qui
+                                // existe. Seuls ceux que l'appli a lances peuvent etre
+                                // retires — les bus declares dans la conf PipeWire de
+                                // l'utilisateur ne lui appartiennent pas, ils s'affichent
+                                // donc sans croix plutot que pas du tout.
+                                // La hauteur nulle sert de filtre — d'ou l'ecart porte
+                                // par chaque ligne plutot que par la mise en page.
+                                for s[i] in root.strips: bus-row := Rectangle {
+                                    property <bool> shown: s.kind == 2;
+                                    property <bool> confirm: false;
+                                    height: bus-row.shown ? 35px : 0px;
+                                    Rectangle {
+                                        y: 0;
+                                        height: 30px;
+                                        visible: bus-row.shown;
+                                        border-width: 1px;
+                                        border-color: Palette.border;
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            spacing: 8px;
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: s.name + " — " + s.node-name;
+                                                color: Palette.text-strong;
+                                                font-size: Type.body;
+                                                font-weight: 500;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                visible: s.removable;
+                                                text: bus-row.confirm ? "⚠ CONFIRM" : "✕";
+                                                color: Palette.red;
+                                                font-size: Type.body;
+                                                font-weight: 700;
+                                                vertical-alignment: center;
+                                                TouchArea {
+                                                    clicked => {
+                                                        if (bus-row.confirm) {
+                                                            bus-row.confirm = false;
+                                                            root.remove-bus(s.node-name);
+                                                        } else {
+                                                            bus-row.confirm = true;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Rectangle { height: 5px; }
+
+                                // Sans pw-loopback, rien ne peut porter un bus : le
+                                // champ et le bouton restent visibles (c'est une
+                                // fonction de l'appli) mais inertes.
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    Field {
+                                        horizontal-stretch: 1;
+                                        enabled: root.bus-available;
+                                        placeholder: "new bus name…";
+                                        text <=> root.new-bus-name;
+                                        accepted(v) => { root.create-bus(v); root.new-bus-name = ""; }
+                                    }
+                                    Btn {
+                                        primary: true;
+                                        label: "CREATE";
+                                        font-size: Type.label;
+                                        letter-spacing: Type.label-ls;
+                                        enabled: root.bus-available;
+                                        clicked => { root.create-bus(root.new-bus-name); root.new-bus-name = ""; }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ---- Le pupitre comme fichier ----
+                        Panel {
+                            min-width: 360px;
+                            // Preference neutralisee : sinon la colonne se dimensionne
+                            // sur la longueur des noms qu'elle contient.
+                            preferred-width: 0px;
+                            horizontal-stretch: 1;
+                            title: "CONFIGURATION";
+                            hint: root.profile-dirty ? "● not saved" : root.profile-status;
+                            VerticalLayout {
+                                spacing: 5px;
+                                alignment: start;
+
+                                // Le seul bouton qui touche la config de demarrage.
+                                Btn {
+                                    primary: root.profile-dirty;
+                                    label: root.profile-dirty ? "SAVE CONFIG" : "✓ CONFIG SAVED";
+                                    font-size: Type.label;
+                                    letter-spacing: Type.label-ls;
+                                    clicked => {
+                                        root.confirm-import = false;
+                                        root.save-profile();
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    Btn {
+                                        horizontal-stretch: 1;
+                                        label: "EXPORT COPY";
+                                        clicked => {
+                                            root.confirm-import = false;
+                                            root.export-profile(root.profile-path);
+                                        }
+                                    }
+                                    // Un import remplace les sorties, les micros, les
+                                    // bus et tout le cablage : confirmation en deux temps.
+                                    Btn {
+                                        horizontal-stretch: 1;
+                                        active: root.confirm-import;
+                                        accent: Palette.amber;
+                                        label: root.confirm-import ? "⚠ REPLACES ALL" : "IMPORT PROFILE";
+                                        clicked => {
+                                            if (root.confirm-import) {
+                                                root.confirm-import = false;
+                                                root.import-profile(root.profile-path);
+                                            } else {
+                                                root.confirm-import = true;
+                                            }
+                                        }
+                                    }
+                                }
+                                // Le chemin se tape (le « ~ » est accepte) ou se choisit
+                                // dans le selecteur du bureau, quand la machine en a un.
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    Field {
+                                        horizontal-stretch: 1;
+                                        placeholder: "~/virtmix-profile.json";
+                                        text <=> root.profile-path;
+                                    }
+                                    // Deux selecteurs : « enregistrer sous » accepte un
+                                    // fichier qui n'existe pas encore, « ouvrir » non.
+                                    if root.file-picker: Btn {
+                                        label: "⭳";
+                                        clicked => { root.browse-profile(true); }
+                                    }
+                                    if root.file-picker: Btn {
+                                        label: "⭱";
+                                        clicked => { root.browse-profile(false); }
+                                    }
+                                }
+                                Text {
+                                    // Borne indispensable : un texte qui s'enroule
+                                    // demande quand meme la largeur de sa plus longue
+                                    // ligne, et c'est CETTE phrase qui decidait de la
+                                    // largeur de toute la colonne.
+                                    max-width: 420px;
+                                    text: "Nothing autosaves. Import applies without writing — save to keep it. Absent devices keep their settings.";
+                                    color: Palette.text-off;
+                                    font-size: Type.body;
+                                    font-weight: 500;
+                                    wrap: word-wrap;
+                                }
+
+                                // ---- Menage ----
+                                // N'apparait que s'il y a vraiment quelque chose a
+                                // jeter : des gates dont le micro a disparu pour de
+                                // bon, des reglages gardes pour un peripherique absent.
+                                if root.orphan-gates > 0 || root.absent-strips > 0: Rectangle { height: 4px; }
+                                if root.orphan-gates > 0: Btn {
+                                    active: root.confirm-purge;
+                                    accent: Palette.red;
+                                    label: root.confirm-purge
+                                        ? "⚠ CONFIRM DELETION"
+                                        : "✕ " + root.orphan-gates + " ORPHAN GATE(S)";
+                                    clicked => {
+                                        if (root.confirm-purge) {
+                                            root.confirm-purge = false;
+                                            root.purge-gates();
+                                        } else {
+                                            root.confirm-purge = true;
+                                        }
+                                    }
+                                }
+                                if root.absent-strips > 0: Btn {
+                                    active: root.confirm-absent;
+                                    accent: Palette.red;
+                                    label: root.confirm-absent
+                                        ? "⚠ CONFIRM — SETTINGS LOST"
+                                        : "✕ " + root.absent-strips + " OFFLINE SETTING(S)";
+                                    clicked => {
+                                        if (root.confirm-absent) {
+                                            root.confirm-absent = false;
+                                            root.purge-absent-strips();
+                                        } else {
+                                            root.confirm-absent = true;
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                // ---- Les micros virtuels : pas de peripherique a choisir, juste un nom ----
-                // B1 est toujours actif ; B2/B3 restent vides (donc masques cote
-                // strips) tant qu'on ne leur donne pas de nom ici. Valide en
-                // quittant le champ ou en appuyant sur Entree, pour ne pas recreer
-                // le noeud a chaque frappe.
-                SettingsCard {
-                    width: 222px;
-                    title: "MICROS VIRTUELS";
+                // ================================ BUS MAPPER
+                if root.settings-tab == 1: Rectangle {
+                    background: Palette.bg;
                     VerticalLayout {
-                        padding: 10px;
-                        spacing: 6px;
-                        alignment: start;
-
-                        for slot[i] in root.mic-slots: HorizontalLayout {
-                            height: 30px;
-                            spacing: 8px;
-                            alignment: start;
-
-                            Text {
-                                width: 24px;
-                                text: slot.label;
-                                color: Palette.text-dim;
-                                font-size: 11px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
-                            mic-edit := LineEdit {
-                                width: 170px;
-                                // "nom du micro" plutot que "— aucun —" : ce champ
-                                // se TAPE, contrairement au menu des sorties ou
-                                // "— aucune —" est une vraie entree de liste. Le
-                                // meme mot ici ressemblait a une valeur deja saisie
-                                // plutot qu'a une invite.
-                                placeholder-text: i == 0 ? "micro-virtuel" : "facultatif";
-                                text: slot.name;
-                                accepted(v) => { root.set-mic(i, v); }
-                            }
-                        }
-                    }
-                }
-
-                // ---- Moteur audio : echantillonnage, buffer, redemarrages ----
-                SettingsCard {
-                    width: 250px;
-                    title: "MOTEUR";
-                    hint: "≈ " + round(root.eff-quantum * 1000.0 / clamp(root.eff-rate, 1, 1000000)) + " ms";
-                    VerticalLayout {
-                        padding: 10px;
-                        spacing: 6px;
-                        alignment: start;
-
-                        // Ces deux reglages passent par pw-metadata : sans lui, les
-                        // choisir n'aurait aucun effet sur le moteur.
-                        HorizontalLayout {
-                            height: 30px;
-                            spacing: 8px;
-                            alignment: start;
-                            Text {
-                                width: 76px;
-                                text: "FRÉQUENCE";
-                                color: Palette.text-dim;
-                                font-size: 11px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
-                            ComboBox {
-                                width: 142px;
-                                enabled: root.engine-tunable;
-                                model: root.rate-options;
-                                current-index: root.rate-index;
-                                selected(v) => { root.set-rate(v); }
-                            }
-                        }
-                        HorizontalLayout {
-                            height: 30px;
-                            spacing: 8px;
-                            alignment: start;
-                            Text {
-                                width: 76px;
-                                text: "BUFFER";
-                                color: Palette.text-dim;
-                                font-size: 11px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
-                            ComboBox {
-                                width: 142px;
-                                enabled: root.engine-tunable;
-                                model: root.buffer-options;
-                                current-index: root.buffer-index;
-                                selected(v) => { root.set-quantum(v); }
-                            }
-                        }
-
-                        // Doux : re-applique le routage (WirePlumber), sans couper
-                        // les applis. Les boutons n'ont pas de hauteur naturelle,
-                        // d'ou le `height` explicite.
-                        FlatButton {
-                            height: 30px;
-                            font-size: 11px;
-                            text: "↻ RESTART DOUX (WIREPLUMBER)";
-                            clicked => { root.confirm-full = false; root.restart-engine(); }
-                        }
-                        // Complet : coupe tout. Double-clic de confirmation.
-                        FlatButton {
-                            height: 30px;
-                            font-size: 11px;
-                            primary: root.confirm-full;
-                            text: root.confirm-full ? "⚠ CONFIRMER (RELANCE DES APPLIS)" : "⏻ REDEMARRAGE COMPLET";
-                            clicked => {
-                                if (root.confirm-full) {
-                                    root.confirm-full = false;
-                                    root.restart-full();
-                                } else {
-                                    root.confirm-full = true;
-                                }
-                            }
-                        }
-                        // N'apparait que s'il y a vraiment quelque chose a jeter :
-                        // des gates dont le micro a disparu pour de bon.
-                        if root.orphan-gates > 0: FlatButton {
-                            height: 30px;
-                            font-size: 11px;
-                            primary: root.confirm-purge;
-                            text: root.confirm-purge
-                                ? "⚠ CONFIRMER LA SUPPRESSION"
-                                : "✕ " + root.orphan-gates + " GATE(S) ORPHELIN(S)";
-                            clicked => {
-                                if (root.confirm-purge) {
-                                    root.confirm-purge = false;
-                                    root.purge-gates();
-                                } else {
-                                    root.confirm-purge = true;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // ---- Le pupitre comme fichier ----
-                // Le chemin se tape (le "~" est accepte) ou se choisit dans le
-                // selecteur du bureau, quand la machine en a un.
-                SettingsCard {
-                    width: 250px;
-                    title: "CONFIGURATION";
-                    // Le témoin passe avant le compte rendu : tant qu'il reste
-                    // quelque chose à enregistrer, c'est LA chose à savoir. Court,
-                    // parce que la place à côté du titre est comptée — le bouton,
-                    // lui, porte la version longue.
-                    hint: root.profile-dirty ? "● non enregistré" : root.profile-status;
-                    VerticalLayout {
-                        padding: 10px;
-                        spacing: 6px;
-                        alignment: start;
-
-                        // Le seul bouton qui touche la config de démarrage. Mis en
-                        // avant dès qu'il y a quelque chose à enregistrer : rien ne
-                        // se sauvant tout seul, l'oubli est le seul vrai risque.
-                        FlatButton {
-                            height: 30px;
-                            font-size: 11px;
-                            primary: root.profile-dirty;
-                            text: root.profile-dirty ? "● ENREGISTRER LA CONFIG"
-                                                     : "✓ CONFIG ENREGISTRÉE";
-                            clicked => {
-                                root.confirm-import = false;
-                                root.save-profile();
-                            }
-                        }
-
-                        Rectangle { height: 4px; }
-
-                        HorizontalLayout {
-                            height: 30px;
-                            spacing: 6px;
-                            path-edit := LineEdit {
-                                horizontal-stretch: 1;
-                                placeholder-text: "~/virtmix-profil.json";
-                                text <=> root.profile-path;
-                            }
-                            // Deux sélecteurs, parce que ce n'est pas le même geste :
-                            // « enregistrer sous » accepte un fichier qui n'existe
-                            // pas encore, « ouvrir » n'accepte que l'inverse.
-                            if root.file-picker: FlatButton {
-                                width: 30px;
-                                text: "⭳…";
-                                clicked => { root.browse-profile(true); }
-                            }
-                            if root.file-picker: FlatButton {
-                                width: 30px;
-                                text: "⭱…";
-                                clicked => { root.browse-profile(false); }
-                            }
-                        }
-
-                        FlatButton {
-                            height: 30px;
-                            font-size: 11px;
-                            text: "⭳ EXPORTER UNE COPIE";
-                            clicked => {
-                                root.confirm-import = false;
-                                root.export-profile(root.profile-path);
-                            }
-                        }
-                        // Un import remplace les sorties, les micros, les bus et
-                        // tout le cablage : meme confirmation en deux temps que le
-                        // redemarrage complet.
-                        FlatButton {
-                            height: 30px;
-                            font-size: 11px;
-                            primary: root.confirm-import;
-                            text: root.confirm-import
-                                ? "⚠ CONFIRMER (REMPLACE TOUT)"
-                                : "⭱ IMPORTER UN PROFIL";
-                            clicked => {
-                                if (root.confirm-import) {
-                                    root.confirm-import = false;
-                                    root.import-profile(root.profile-path);
-                                } else {
-                                    root.confirm-import = true;
-                                }
-                            }
-                        }
+                        padding: 14px;
+                        spacing: 10px;
                         Text {
-                            text: "Quitter sans enregistrer perd les modifications.";
-                            color: Palette.text-dim;
-                            font-size: 10px;
+                            text: "Which app plays on which bus. One per row — apps not listed follow the system default.";
+                            color: Palette.text-hint;
+                            font-size: Type.body;
+                            font-weight: 500;
                             wrap: word-wrap;
                         }
-
-                        // Réglages gardés pour des périphériques qui ne sont pas
-                        // là. Les conserver est voulu (un micro débranché revient),
-                        // mais rien ne distingue « absent » de « disparu » : c'est
-                        // donc proposé, avec confirmation, comme les gates orphelins.
-                        if root.absent-strips > 0: FlatButton {
-                            height: 30px;
-                            font-size: 11px;
-                            primary: root.confirm-absent;
-                            text: root.confirm-absent
-                                ? "⚠ CONFIRMER L'OUBLI"
-                                : "✕ " + root.absent-strips + " RÉGLAGE(S) HORS LIGNE";
-                            clicked => {
-                                if (root.confirm-absent) {
-                                    root.confirm-absent = false;
-                                    root.purge-absent-strips();
-                                } else {
-                                    root.confirm-absent = true;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // ---- Ou va le son de chaque application ----
-                // La derniere carte prend toute la largeur restante : c'est la
-                // seule du volet qui suive ce qui joue a l'instant, et la seule
-                // dont le contenu grandit tout seul.
-                SettingsCard {
-                    horizontal-stretch: 1;
-                    title: "BUS ET APPLICATIONS";
-                    // Le compte rendu d'une création refusée passe devant le rappel
-                    // d'usage : c'est ce que l'utilisateur attend juste après avoir
-                    // cliqué.
-                    hint: root.bus-status != "" ? root.bus-status : "un seul bus par application";
-                    VerticalLayout {
-                        padding: 10px;
-                        spacing: 8px;
-
-                        // Créer un bus se fait ici, au-dessus de la matrice qui les
-                        // montre en colonnes : c'est le même sujet, et la barre du
-                        // haut n'a pas à porter un réglage.
-                        //
-                        // Sans pw-loopback, rien ne peut porter un bus : le champ et
-                        // le bouton restent visibles (c'est une fonction de l'appli,
-                        // pas une qui n'existe pas) mais inertes.
-                        HorizontalLayout {
-                            height: 30px;
-                            spacing: 8px;
-                            alignment: start;
-                            LineEdit {
-                                width: 200px;
-                                enabled: root.bus-available;
-                                placeholder-text: "nom du nouveau bus";
-                                text <=> root.new-bus-name;
-                                accepted(v) => { root.create-bus(v); root.new-bus-name = ""; }
-                            }
-                            FlatButton {
-                                width: 80px;
-                                font-size: 11px;
-                                text: "+ BUS";
-                                enabled: root.bus-available;
-                                clicked => { root.create-bus(root.new-bus-name); root.new-bus-name = ""; }
-                            }
-                        }
-
                         MatrixPanel {
                             matrix-rows: root.matrix-rows;
                             matrix-cols: root.matrix-cols;
@@ -583,92 +837,234 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-            }
 
-            // ---- Pied du volet : la version, et sa mise à jour ----
-            // La mise à jour recompile depuis les sources : elle s'ouvre dans un
-            // terminal, où l'on voit ce qui se passe et ce qui rate.
-            Rectangle {
-                height: 34px;
-                background: Palette.well;
+                // ---- Pied : la version, sa mise a jour, le lancement automatique ----
+                // La mise a jour recompile depuis les sources : elle s'ouvre dans un
+                // terminal, ou l'on voit ce qui se passe et ce qui rate.
                 Rectangle {
-                    y: 0;
-                    width: parent.width;
-                    height: 1px;
-                    background: Palette.panel-line;
+                    background: Palette.bg;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 10px;
+                        Text {
+                            text: "VIRTMIX v" + root.app-version;
+                            color: Palette.text-hint;
+                            font-size: Type.micro;
+                            font-weight: 700;
+                            letter-spacing: Type.micro-ls;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.update-status;
+                            color: root.update-available ? Palette.text-strong : Palette.text-off;
+                            font-size: Type.body;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Btn {
+                            // Grise pendant l'interrogation du depot : elle touche au
+                            // reseau, elle peut prendre une seconde ou deux.
+                            enabled: !root.update-checking;
+                            label: root.update-checking ? "CHECKING…" : "CHECK FOR UPDATES";
+                            clicked => { root.check-update(); }
+                        }
+                        // N'apparait que s'il y a vraiment quelque chose a installer.
+                        if root.update-available: Btn {
+                            primary: true;
+                            label: "⬆ UPDATE";
+                            clicked => { root.apply-update(); }
+                        }
+                        // Jamais active tout seul : c'est une case a cocher, pas un
+                        // automatisme.
+                        Check {
+                            label: "Start with session";
+                            checked: root.autostart;
+                            toggled => { root.toggle-autostart(); }
+                        }
+                    }
                 }
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    padding-bottom: 4px;
-                    spacing: 8px;
-
-                    Text {
-                        text: "VirtMix " + root.app-version;
-                        color: Palette.text-dim;
-                        font-size: 11px;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        text: root.update-status;
-                        color: root.update-available ? Palette.text : Palette.text-dim;
-                        font-size: 10px;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-
-                    FlatButton {
-                        width: 170px;
-                        height: 26px;
-                        font-size: 11px;
-                        // Grisé pendant l'interrogation du dépôt : elle touche au
-                        // réseau, elle peut prendre une seconde ou deux.
-                        enabled: !root.update-checking;
-                        text: root.update-checking ? "VÉRIFICATION…" : "⭯ VÉRIFIER LES MISES À JOUR";
-                        clicked => { root.check-update(); }
-                    }
-                    // N'apparaît que s'il y a vraiment quelque chose à installer.
-                    if root.update-available: FlatButton {
-                        width: 150px;
-                        height: 26px;
-                        font-size: 11px;
-                        primary: true;
-                        text: "⬆ METTRE À JOUR";
-                        clicked => { root.apply-update(); }
-                    }
-                }
-            }
             }
         }
 
+        // ---- Bandeaux de section ----
+        // Deux zones, separees par du vide et non par un trait : ce qui ENTRE dans
+        // la table a gauche, ce qui en SORT a droite.
+        if !root.show-settings: HorizontalLayout {
+            padding-left: 1px;
+            padding-right: 1px;
+            spacing: 1px;
+            if root.sources-count > 0: SectionLabel {
+                // Exactement la largeur des tranches qu'il couvre : le pas de la
+                // rangee, moins le filet de la derniere (que la `spacing` de cette
+                // mise en page redonne juste apres).
+                width: root.sources-count * StripMetrics.pitch - StripMetrics.hairline;
+                label: "SOURCES";
+            }
+            if root.sources-count > 0: Rectangle {
+                width: StripMetrics.section-gap;
+                background: Palette.panel;
+            }
+            SectionLabel {
+                horizontal-stretch: 1;
+                label: "BUSES · OUTPUTS · VIRTUAL MICS";
+            }
+        }
 
         // ---- Rangee de strips ----
-        ScrollView {
-            HorizontalLayout {
-                padding: 14px;
-                alignment: start;
-                spacing: 2px;
-                for strip[idx] in root.strips: StripView {
-                    strip: strip;
-                    level: root.levels[idx];
-                    output-slots: root.output-slots;
-                    mic-slots: root.mic-slots;
-                    fx-available: root.fx-available;
-                    volume-changed(v) => { root.volume-changed(strip.id, v); }
-                    mute-toggled(m) => { root.mute-toggled(strip.id, m); }
-                    route-to-output(slot, on) => { root.route-to-output(slot, strip.node-name, strip.is-source, on); }
-                    send-to-mic(slot, on) => {
-                        if (strip.is-source) {
-                            root.mic-send(slot, strip.node-name, on);
-                        } else {
-                            root.route-to-mic(slot, strip.node-name, on);
+        // Le fond de la rangee est la couleur de grille : les tranches sont noires et
+        // separees d'un pixel, ce qui dessine le filet sans qu'aucune ne porte de
+        // bordure.
+        if !root.show-settings: ScrollView {
+            // Assombrie quand le tiroir FX est ouvert : la console reste VIVANTE
+            // (les VU bougent, le son passe), elle n'est simplement plus le sujet.
+            opacity: root.fx-open ? 0.35 : 1.0;
+            // Deux fonds, et non un seul : la couleur de grille appartient aux
+            // FILETS entre tranches, elle n'est pas un fond de fenetre. Etalee sur
+            // du vide — fenetre plus large que la rangee, ce qui arrive des qu'il y
+            // a moins de tranches que le minimum de la page reglages — elle se lit
+            // comme une zone morte grise. Le vide reste donc NOIR, et la grille
+            // s'arrete avec la derniere tranche.
+            Rectangle {
+                background: Palette.bg;
+                HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        width: root.rack-width;
+                        background: Palette.grid;
+                        HorizontalLayout {
+                            padding: StripMetrics.hairline;
+                            alignment: start;
+                            spacing: StripMetrics.hairline;
+                            for strip[idx] in root.strips: HorizontalLayout {
+                                spacing: 0px;
+                                // L'ecart sombre entre les deux sections, porte par la premiere
+                                // tranche de la seconde.
+                                if idx == root.sources-count && idx > 0: Rectangle {
+                                    width: StripMetrics.section-gap;
+                                    background: Palette.panel;
+                                }
+                                StripView {
+                                strip: strip;
+                                level: root.levels[idx];
+                                output-slots: root.output-slots;
+                                mic-slots: root.mic-slots;
+                                fx-available: root.fx-available;
+                                volume-changed(v) => { root.volume-changed(strip.id, v); }
+                                mute-toggled(m) => { root.mute-toggled(strip.id, m); }
+                                route-to-output(slot, on) => { root.route-to-output(slot, strip.node-name, strip.is-source, on); }
+                                send-to-mic(slot, on) => {
+                                    if (strip.is-source) {
+                                        root.mic-send(slot, strip.node-name, on);
+                                    } else {
+                                        root.route-to-mic(slot, strip.node-name, on);
+                                    }
+                                }
+                                set-mic-channel(ch) => { root.set-mic-channel(strip.node-name, ch); }
+                                open-gate() => {
+                                    root.fx-open = true;
+                                    root.open-gate(strip.node-name, strip.name);
+                                }
+                                }
+                            }
                         }
                     }
-                    set-mic-channel(ch) => { root.set-mic-channel(strip.node-name, ch); }
-                    open-gate() => { root.open-gate(strip.node-name, strip.name); }
-                    remove-bus() => { root.remove-bus(strip.node-name); }
+                }
+            }
+        }
+
+        // ---- Tiroir FX ----
+        // Il recouvre le bas de la fenetre plutot que d'ouvrir une seconde fenetre :
+        // aucun popup dans cette interface.
+        if root.fx-open: FxDrawer {
+            // Ouvert, le tiroir est le sujet : c'est la console qui se replie, pas
+            // lui qui se laisse rogner. Sans ce minimum, la rangee de tranches garde
+            // la priorite de hauteur et les dernieres lignes de reglage se coupent.
+            min-height: 430px;
+            display-name: root.fx-display;
+            gate-enabled <=> root.gate-enabled;
+            gate-threshold <=> root.gate-threshold;
+            gate-attack <=> root.gate-attack;
+            gate-hold <=> root.gate-hold;
+            gate-decay <=> root.gate-decay;
+            gate-range <=> root.gate-range;
+            gate-lf <=> root.gate-lf;
+            gate-hf <=> root.gate-hf;
+            lf-min: root.lf-min;
+            lf-max: root.lf-max;
+            hf-min: root.hf-min;
+            hf-max: root.hf-max;
+            gate-created: root.gate-created;
+            comp-enabled <=> root.comp-enabled;
+            comp-threshold <=> root.comp-threshold;
+            comp-threshold-min: root.comp-threshold-min;
+            comp-ratio <=> root.comp-ratio;
+            comp-attack <=> root.comp-attack;
+            comp-release <=> root.comp-release;
+            comp-knee <=> root.comp-knee;
+            comp-makeup <=> root.comp-makeup;
+            confirm-remove <=> root.confirm-remove;
+            gate-changed() => { root.gate-changed(); }
+            comp-changed() => { root.comp-changed(); }
+            gate-remove() => { root.gate-remove(); }
+            close-requested() => { root.fx-open = false; }
+        }
+
+        // ---- Pied : la legende des couleurs ----
+        // Quatre couleurs, quatre sens. C'est la seule aide de lecture de la console,
+        // et elle tient sur une ligne.
+        if !root.show-settings: Rectangle {
+            background: Palette.bg;
+            // Rectangle {
+            //     width: parent.width;
+            //     height: 1px;
+            //     background: Palette.grid;
+            // }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 14px;
+                Text {
+                    text: "■ A SENDS";
+                    color: Palette.green;
+                    font-size: Type.micro;
+                    font-weight: 500;
+                    letter-spacing: Type.micro-ls;
+                }
+                Text {
+                    text: "■ B SENDS / FX";
+                    color: Palette.cyan;
+                    font-size: Type.micro;
+                    font-weight: 500;
+                    letter-spacing: Type.micro-ls;
+                }
+                Text {
+                    text: "■ CLIP · UNSAVED";
+                    color: Palette.amber;
+                    font-size: Type.micro;
+                    font-weight: 500;
+                    letter-spacing: Type.micro-ls;
+                }
+                Text {
+                    text: "■ MUTE";
+                    color: Palette.red;
+                    font-size: Type.micro;
+                    font-weight: 500;
+                    letter-spacing: Type.micro-ls;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: "v" + root.app-version;
+                    color: Palette.text-hint;
+                    font-size: Type.micro;
+                    font-weight: 500;
+                    letter-spacing: Type.micro-ls;
                 }
             }
         }

@@ -32,6 +32,56 @@ pub fn ensure_all(node_names: &[String]) {
     // Meme quand il n'y a rien a creer : c'est le cas ou une ancienne conf ferait
     // apparaitre un micro de trop au demarrage suivant.
     purge_stale_confs(&actifs);
+    unload_stale_modules(&actifs);
+}
+
+/// Decharge les micros virtuels que l'appli a charges et qui ne sont plus
+/// configures.
+///
+/// Le pendant de `purge_stale_confs`, pour la session EN COURS. Renommer B1
+/// retirait bien la conf — le micro ne revenait plus au demarrage suivant — mais
+/// laissait le noeud vivant jusqu'au prochain redemarrage de PipeWire. Il restait
+/// alors dans la liste des micros de toutes les applications, sous un nom que plus
+/// personne n'alimente : on le choisit dans Discord, on parle, et il ne se passe
+/// rien. C'est exactement le defaut signale.
+fn unload_stale_modules(node_names: &[&str]) {
+    let listing = cmd::capture("pactl", &["list", "short", "modules"]);
+    for id in stale_modules(&listing, node_names) {
+        cmd::run("pactl", &["unload-module", &id]);
+    }
+}
+
+/// Parmi les modules charges, ceux que l'appli a le droit de decharger. Pure, et
+/// testee — comme `stale_confs`, c'est une regle qui DEFAIT quelque chose chez
+/// l'utilisateur, et elle porte les memes garde-fous :
+///
+/// - le module doit porter NOTRE description : celle-la seule dit « ce micro
+///   virtuel vient de VirtMix ». Un null-sink pose a la main par l'utilisateur, ou
+///   par une autre application, ne nous regarde pas ;
+/// - le nom ne doit pas etre un micro encore configure.
+fn stale_modules(listing: &str, garder: &[&str]) -> Vec<String> {
+    listing
+        .lines()
+        .filter_map(|l| {
+            let mut champs = l.split('\t');
+            let id = champs.next()?.trim();
+            let module = champs.next()?.trim();
+            let args = champs.next()?;
+            (module == "module-null-sink" && args.contains(description())).then_some((id, args))
+        })
+        .filter_map(|(id, args)| {
+            let nom = arg_value(args, "sink_name=")?;
+            (!garder.contains(&nom)).then(|| id.to_string())
+        })
+        .collect()
+}
+
+/// La valeur d'un argument `cle=valeur` dans la ligne d'arguments d'un module.
+/// Les arguments sont separes par des espaces et les noms de noeud n'en portent
+/// pas (cf. `slugify`).
+fn arg_value<'a>(args: &'a str, cle: &str) -> Option<&'a str> {
+    args.split_whitespace()
+        .find_map(|a| a.strip_prefix(cle))
 }
 
 /// Retire les confs ecrites par l'appli pour un nom qui n'est plus configure.

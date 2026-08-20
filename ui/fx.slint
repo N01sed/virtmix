@@ -1,0 +1,367 @@
+// La chaine d'effets d'une entree, en tiroir au bas de la fenetre.
+//
+// Plus une fenetre detachee : les reglages d'un gate se font en ECOUTANT, donc en
+// gardant la console sous les yeux. Le tiroir la recouvre par le bas, elle reste
+// visible et vivante au-dessus — assombrie seulement pour dire ou est le focus.
+//
+// L'ordre a l'ecran est celui du signal : le gate coupe le silence, le compresseur
+// nivelle ce qui reste. L'inverse remonterait le bruit de fond avant qu'il ne soit
+// coupe. D'ou les deux etages numerotes et la fleche entre eux.
+
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Type } from "theme.slint";
+import { Btn, Tag, GateRow } from "widgets.slint";
+
+export component FxDrawer inherits Rectangle {
+    in property <string> display-name;
+
+    in-out property <bool> gate-enabled;
+    in-out property <float> gate-threshold: -40;
+    in-out property <float> gate-attack: 20;
+    in-out property <float> gate-hold: 200;
+    in-out property <float> gate-decay: 200;
+    in-out property <float> gate-range: -60;
+    // Filtres de DETECTION : ils ne touchent pas au son transmis, seulement a ce
+    // que le gate ecoute pour decider de s'ouvrir. Leurs bornes dependent du taux
+    // d'echantillonnage, elles viennent donc de l'appli.
+    in-out property <float> gate-lf: 80;
+    in-out property <float> gate-hf: 15000;
+    in property <float> lf-min: 34;
+    in property <float> lf-max: 4800;
+    in property <float> hf-min: 240;
+    in property <float> hf-max: 23520;
+    // Le filter-chain de ce micro existe-t-il vraiment ? Tant qu'il n'a jamais ete
+    // active, il n'y a rien a supprimer.
+    in property <bool> gate-created;
+
+    // ---- Compresseur (SC4 mono), en aval du gate dans la meme chaine ----
+    in-out property <bool> comp-enabled;
+    in-out property <float> comp-threshold: -18;
+    // La borne vient de l'appli, comme celles des filtres du gate : c'est une
+    // decision mesuree, pas un nombre a recopier dans deux fichiers.
+    in property <float> comp-threshold-min: -60;
+    in-out property <float> comp-ratio: 3;
+    in-out property <float> comp-attack: 10;
+    in-out property <float> comp-release: 150;
+    in-out property <float> comp-knee: 3;
+    in-out property <float> comp-makeup: 6;
+    // Double-clic de confirmation, comme le redemarrage complet du moteur :
+    // supprimer coute un redemarrage du service et un bref glitch.
+    in-out property <bool> confirm-remove: false;
+
+    callback gate-changed();
+    callback comp-changed();
+    callback gate-remove();
+    callback close-requested();
+
+    background: Palette.bg;
+
+    // Le seul trait de 2px de l'interface, avec la poignee des faders : il dit ou
+    // commence le tiroir, et sa couleur dit de quoi il parle.
+    Rectangle {
+        y: 0;
+        width: parent.width;
+        height: 2px;
+        background: Palette.cyan;
+    }
+
+    VerticalLayout {
+        padding-top: 2px;
+        spacing: 0px;
+
+        // ---- En-tete ----
+        Rectangle {
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.hairline;
+            }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 10px;
+                Tag {
+                    label: "FX";
+                    accent: Palette.cyan;
+                }
+                Text {
+                    text: root.display-name + " — INPUT CHAIN";
+                    color: Palette.text;
+                    font-size: Type.label;
+                    font-weight: 700;
+                    letter-spacing: Type.label-ls;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: "adjusts live, no dropout";
+                    color: Palette.text-hint;
+                    font-size: Type.body;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Btn {
+                    label: "✕ CLOSE";
+                    clicked => { root.close-requested(); }
+                }
+            }
+        }
+
+        // ---- Les deux etages ----
+        ScrollView {
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 10px;
+                // Colles a gauche : les deux etages se lisent comme une chaine, la
+                // fleche entre eux n'a de sens que s'ils se touchent.
+                alignment: start;
+
+                // ================================ 1 · NOISE GATE
+                VerticalLayout {
+                    // Borne : sur une fenetre large, une ligne de reglage etiree sur
+                    // 600px eloigne sa valeur de son libelle au point qu'on ne les
+                    // lit plus ensemble.
+                    max-width: 480px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Tag {
+                            label: "1 · NOISE GATE";
+                            accent: Palette.green;
+                        }
+                        Btn {
+                            label: root.gate-enabled ? "ENABLED" : "OFF";
+                            active: root.gate-enabled;
+                            accent: Palette.green;
+                            clicked => {
+                                root.gate-enabled = !root.gate-enabled;
+                                root.gate-changed();
+                            }
+                        }
+                    }
+
+                    GateRow {
+                        label: "THRESHOLD";
+                        unit: " dB";
+                        accent: Palette.green;
+                        minimum: -60;
+                        maximum: 0;
+                        value <=> root.gate-threshold;
+                        released => { root.gate-changed(); }
+                    }
+                    GateRow {
+                        label: "ATTACK";
+                        unit: " ms";
+                        accent: Palette.green;
+                        minimum: 2;
+                        maximum: 500;
+                        logarithmic: true;
+                        value <=> root.gate-attack;
+                        released => { root.gate-changed(); }
+                    }
+                    GateRow {
+                        label: "HOLD";
+                        unit: " ms";
+                        accent: Palette.green;
+                        minimum: 2;
+                        maximum: 4000;
+                        logarithmic: true;
+                        value <=> root.gate-hold;
+                        released => { root.gate-changed(); }
+                    }
+                    GateRow {
+                        label: "DECAY";
+                        unit: " ms";
+                        accent: Palette.green;
+                        minimum: 2;
+                        maximum: 4000;
+                        logarithmic: true;
+                        value <=> root.gate-decay;
+                        released => { root.gate-changed(); }
+                    }
+                    GateRow {
+                        label: "RANGE";
+                        unit: " dB";
+                        accent: Palette.green;
+                        minimum: -90;
+                        maximum: 0;
+                        value <=> root.gate-range;
+                        released => { root.gate-changed(); }
+                    }
+                    Text {
+                        text: "key filters — what the gate listens to, not what it lets through";
+                        color: Palette.text-off;
+                        font-size: Type.body;
+                        font-weight: 500;
+                        wrap: word-wrap;
+                    }
+                    GateRow {
+                        label: "KEY LOW CUT";
+                        unit: " Hz";
+                        accent: Palette.green;
+                        minimum: root.lf-min;
+                        maximum: root.lf-max;
+                        logarithmic: true;
+                        value <=> root.gate-lf;
+                        released => { root.gate-changed(); }
+                    }
+                    GateRow {
+                        label: "KEY HIGH CUT";
+                        unit: " Hz";
+                        accent: Palette.green;
+                        minimum: root.hf-min;
+                        maximum: root.hf-max;
+                        logarithmic: true;
+                        value <=> root.gate-hf;
+                        released => { root.gate-changed(); }
+                    }
+                }
+
+                // Le sens du signal, entre les deux etages.
+                Text {
+                    text: "→";
+                    color: Palette.text-hint;
+                    font-size: Type.value;
+                    vertical-alignment: center;
+                }
+
+                // ================================ 2 · COMPRESSOR
+                VerticalLayout {
+                    max-width: 480px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Tag {
+                            label: "2 · COMPRESSOR";
+                            accent: Palette.cyan;
+                        }
+                        Btn {
+                            label: root.comp-enabled ? "ENABLED" : "OFF";
+                            active: root.comp-enabled;
+                            accent: Palette.cyan;
+                            clicked => {
+                                root.comp-enabled = !root.comp-enabled;
+                                root.comp-changed();
+                            }
+                        }
+                    }
+
+                    GateRow {
+                        // Le plugin declare -30 dB comme minimum ; on descend plus bas,
+                        // mesures a l'appui — d'ou une borne qui vient de l'appli.
+                        label: "THRESHOLD";
+                        unit: " dB";
+                        accent: Palette.cyan;
+                        minimum: root.comp-threshold-min;
+                        maximum: 0;
+                        value <=> root.comp-threshold;
+                        released => { root.comp-changed(); }
+                    }
+                    GateRow {
+                        label: "RATIO (1:n)";
+                        unit: "";
+                        accent: Palette.cyan;
+                        minimum: 1;
+                        maximum: 20;
+                        value <=> root.comp-ratio;
+                        released => { root.comp-changed(); }
+                    }
+                    GateRow {
+                        label: "ATTACK";
+                        unit: " ms";
+                        accent: Palette.cyan;
+                        minimum: 1.5;
+                        maximum: 400;
+                        logarithmic: true;
+                        value <=> root.comp-attack;
+                        released => { root.comp-changed(); }
+                    }
+                    GateRow {
+                        label: "RELEASE";
+                        unit: " ms";
+                        accent: Palette.cyan;
+                        minimum: 2;
+                        maximum: 800;
+                        logarithmic: true;
+                        value <=> root.comp-release;
+                        released => { root.comp-changed(); }
+                    }
+                    GateRow {
+                        label: "KNEE";
+                        unit: " dB";
+                        accent: Palette.cyan;
+                        minimum: 1;
+                        maximum: 10;
+                        value <=> root.comp-knee;
+                        released => { root.comp-changed(); }
+                    }
+                    GateRow {
+                        label: "MAKEUP GAIN";
+                        unit: " dB";
+                        accent: Palette.cyan;
+                        minimum: 0;
+                        maximum: 24;
+                        value <=> root.comp-makeup;
+                        released => { root.comp-changed(); }
+                    }
+                    Text {
+                        text: "levels the voice — loud passages held back, quiet ones brought up";
+                        color: Palette.text-off;
+                        font-size: Type.body;
+                        font-weight: 500;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        // ---- Pied ----
+        Rectangle {
+            Rectangle {
+                y: 0;
+                width: parent.width;
+                height: 1px;
+                background: Palette.hairline;
+            }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 10px;
+                Text {
+                    text: "swh-plugins · gate_1410 → sc4m_1916 · restarts filter-chain.service on first enable";
+                    color: Palette.text-off;
+                    font-size: Type.micro;
+                    font-weight: 500;
+                    letter-spacing: Type.body-ls;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                // Supprimer pour de bon : le noeud fx disparait et le micro retrouve
+                // ses envois directs. A distinguer de « OFF », qui n'est qu'un bypass
+                // instantane.
+                if root.gate-created: Btn {
+                    active: root.confirm-remove;
+                    accent: Palette.red;
+                    label: root.confirm-remove ? "⚠ CONFIRM DELETION" : "✕ DELETE CHAIN";
+                    clicked => {
+                        if (root.confirm-remove) {
+                            root.confirm-remove = false;
+                            root.gate-remove();
+                        } else {
+                            root.confirm-remove = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

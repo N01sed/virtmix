@@ -95,3 +95,49 @@ fn graph_links_ignore_un_identifiant_sans_noeud() {
     assert!(parse_graph_links("x:out\n  |-> :in_FL\n").is_empty());
     assert!(parse_graph_links(":out\n  |-> b:in_FL\n").is_empty());
 }
+
+// ------------------------------------------------- le VU suit le canal
+
+/// `pw-link -l` : chaque source en colonne 0, ses destinations indentees.
+const LIENS: &str = "\
+alsa_input.id14:capture_AUX0
+  |-> virtmix.meter.98:input_FL
+  |-> virtmix.meter.98:input_FR
+  |-> capture.fx.alsa_input.id14:input_MONO
+alsa_input.id14:capture_AUX2
+  |-> autre.chose:input_FL
+sink.musique:monitor_FL
+  |-> virtmix.meter.52:input_FL
+";
+
+#[test]
+fn on_compte_les_liens_d_un_port_vers_un_noeud() {
+    assert_eq!(count_links(LIENS, "alsa_input.id14:capture_AUX0", "virtmix.meter.98"), 2);
+}
+
+#[test]
+fn un_canal_qui_n_alimente_pas_le_vu_ne_compte_pas() {
+    // Le cas qui decide de tout : le VU est reste sur AUX0 alors que la tranche
+    // envoie AUX2. Sans ce zero, on croirait le lien deja au bon endroit et on ne
+    // le refera jamais.
+    assert_eq!(count_links(LIENS, "alsa_input.id14:capture_AUX2", "virtmix.meter.98"), 0);
+}
+
+#[test]
+fn les_destinations_d_un_autre_port_ne_debordent_pas() {
+    // Les blocs se suivent sans separateur : mal delimiter le bloc courant ferait
+    // compter les liens du voisin.
+    assert_eq!(count_links(LIENS, "sink.musique:monitor_FL", "virtmix.meter.98"), 0);
+    assert_eq!(count_links(LIENS, "sink.musique:monitor_FL", "virtmix.meter.52"), 1);
+}
+
+#[test]
+fn un_noeud_dont_le_nom_est_un_prefixe_n_est_pas_confondu() {
+    // `virtmix.meter.9` ne doit pas ramasser les liens de `virtmix.meter.98`.
+    assert_eq!(count_links(LIENS, "alsa_input.id14:capture_AUX0", "virtmix.meter.9"), 0);
+}
+
+#[test]
+fn un_listing_vide_ne_compte_rien() {
+    assert_eq!(count_links("", "a:b", "c"), 0);
+}

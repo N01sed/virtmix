@@ -1,24 +1,132 @@
-// Palette "rack hardware" : plat, carre, contrastes nets. Aucune couleur n'est
-// ecrite en dur ailleurs dans l'UI — tout passe par ici.
+// La police du systeme graphique, embarquee : slint enregistre chaque fichier
+// importe ici, l'appli ne depend donc pas de ce qui est installe sur la machine.
+// Quatre graisses, celles que le style guide utilise (400 / 500 / 600 / 700).
+import "fonts/IBMPlexMono-Regular.ttf";
+import "fonts/IBMPlexMono-Medium.ttf";
+import "fonts/IBMPlexMono-SemiBold.ttf";
+import "fonts/IBMPlexMono-Bold.ttf";
+
+// Les jetons du systeme graphique : brutalisme hardware sombre, pense OLED.
 //
-// Les accents sont fonctionnels, pas decoratifs : une couleur = une destination,
-// pour reconnaitre d'un coup d'oeil ou part un strip.
+// Trois regles tiennent tout le reste :
+//   - les fonds sont des noirs PURS (pas de gris-bleu), sans degrade ni ombre ;
+//   - les lignes se lisent a peine (#1a1a1a a #2b2b2b) — separer par le vide, pas
+//     par un trait epais ;
+//   - une couleur vive = un sens, jamais une decoration. Un element actif prend la
+//     couleur en fond plein avec du texte noir, et jamais deux couleurs vives sur
+//     le meme element.
+//
+// Aucune couleur n'est ecrite en dur ailleurs dans l'UI : tout passe par ici.
 export global Palette {
-    out property <color> bg: #101113;
-    out property <color> panel: #17181b;
-    out property <color> panel-line: #000000;
-    out property <color> bevel: #35383e;
-    out property <color> strip: #1c1d20;
-    out property <color> strip-bus: #17232c;
-    out property <color> strip-source: #251c22;
-    out property <color> well: #0a0b0d;
-    out property <color> control: #232529;
-    out property <color> control-hover: #2b2e33;
-    out property <color> text: #e7e9ec;
-    out property <color> text-dim: #82878e;
-    out property <color> accent-a1: #c97a1a;   // sortie physique (casque)
-    out property <color> accent-a2: #2f7fb8;   // sortie cable virtuel
-    out property <color> accent-mic: #2f8f4e;  // envoi micro virtuel
-    out property <color> accent-mute: #c23b3b; // mute actif
-    out property <color> accent-primary: #3d6fa8;
+    // ---- Fonds ----
+    out property <color> bg: #000000;        // fenetre, tranches, cartes
+    out property <color> panel: #0a0a0a;     // bandeaux de section, zones secondaires
+    out property <color> meter-bg: #0c0c0c;  // fond de VU-metre, rail vide
+    out property <color> hover: #161616;     // survol, ligne active d'un menu
+
+    // ---- Lignes et bordures (jamais de gris clair) ----
+    out property <color> hairline: #1a1a1a;  // separateurs internes fins
+    out property <color> grid: #1e1e1e;      // grille entre tranches / cellules (gap 1px)
+    out property <color> border: #2a2a2a;    // bouton inactif, champ, case a cocher
+    out property <color> rail: #2b2b2b;      // rail de fader / slider
+
+    // ---- Texte ----
+    out property <color> text: #ffffff;         // titres, valeurs
+    out property <color> text-strong: #cccccc;  // secondaire fort
+    out property <color> text-dim: #888888;     // secondaire
+    out property <color> text-hint: #555555;    // tertiaire, hints
+    out property <color> text-off: #3a3a3a;     // desactive
+
+    // ---- Couleurs signal (les seules couleurs vives autorisees) ----
+    out property <color> green: #2EE86C;  // VU, envois A, gate, running, validation
+    out property <color> cyan: #4DD7FF;   // envois B, FX, micros virtuels, compresseur, liens
+    out property <color> amber: #FFB020;  // clip, non enregistre, hors ligne, etiquette BUS
+    out property <color> red: #FF4545;    // mute actif, suppression, quitter
+
+    // ---- Alias de transition ----
+    // Les anciens noms, remappes sur la nouvelle palette pour que tout continue de
+    // compiler pendant la refonte. Ils disparaissent au fur et a mesure que les
+    // composants sont repris (phases 1 et 2) : la liste ne doit que RETRECIR.
+    out property <color> panel-line: grid;
+    out property <color> well: meter-bg;
+    out property <color> control: bg;
+    out property <color> control-hover: hover;
+    out property <color> bevel: border;
+    out property <color> strip: bg;
+    out property <color> strip-bus: bg;
+    out property <color> strip-source: bg;
+    out property <color> accent-a1: green;        // envois A
+    out property <color> accent-mic: cyan;        // envois B
+    out property <color> accent-mute: red;
+    out property <color> accent-primary: cyan;    // FX et liens ; le blanc des boutons
+                                                  // primaires arrive en phase 2
+}
+
+// L'echelle typographique. Police unique : IBM Plex Mono, aucune autre.
+//
+// Les interlettrages du style guide sont donnes en em ; ils sont convertis ici en
+// px pour la taille de leur role (Slint attend une longueur), d'ou un jeton
+// d'espacement par jeton de taille.
+export global Type {
+    // Le style guide donne ses tailles pour une maquette web, lue de pres et zoomee :
+    // 8 a 14px, soit six niveaux dans un intervalle de six pixels. Reprises telles
+    // quelles a l'ecran elles sont illisibles ; remontees EN BLOC, elles deviennent
+    // lisibles mais toutes semblables — six niveaux tasses entre 11 et 15px ne se
+    // distinguent plus a l'oeil.
+    //
+    // L'echelle ci-dessous garde donc l'ORDRE des niveaux du guide, mais en ecarte
+    // les paliers : ce qui est secondaire redescend, ce qui doit dominer monte. Le
+    // resultat couvre 10 a 18px, et chaque role se reconnait a sa taille autant qu'a
+    // sa couleur.
+    //
+    // `scale` reste la pour ajuster l'ensemble d'un cran sur un ecran particulier,
+    // sans retoucher les rapports.
+    out property <float> scale: 1.0;
+
+    // Logo / titre d'ecran — 700. Le seul gros caractere de l'interface.
+    out property <length> title: 18px * scale;
+    out property <length> title-ls: 1.1px * scale;
+
+    // Valeurs (dB, ms) — 600. Ce qu'on lit d'un coup d'oeil sur une tranche : c'est
+    // le deuxieme niveau, devant le nom.
+    out property <length> value: 16px * scale;
+
+    // Nom de tranche — 700.
+    out property <length> strip-name: 13px * scale;
+
+    // Labels d'action principale (SAVE CONFIG, CREATE) — 700, MAJUSCULES.
+    out property <length> label: 12px * scale;
+    out property <length> label-ls: 1.1px * scale;
+
+    // Labels de commande (MUTE, FX) — 700, MAJUSCULES.
+    out property <length> label-sm: 11px * scale;
+    out property <length> label-sm-ls: 1.3px * scale;
+
+    // Corps, hints, champs et listes — 500.
+    out property <length> body: 11px * scale;
+    out property <length> body-ls: 0.6px * scale;
+
+    // Micro-labels : nature d'une tranche, bandeaux de section, cases d'envoi,
+    // legende — 600-700, MAJUSCULES, tres espacees. Volontairement les plus petits :
+    // ils nomment, ils ne se lisent pas en continu.
+    out property <length> micro: 10px * scale;
+    out property <length> micro-ls: 1.5px * scale;
+}
+
+// Les mesures de la rangee de tranches.
+//
+// Elles sont ici parce qu'elles ne servent pas qu'a dessiner une tranche : la
+// FENETRE se dimensionne dessus (cf. `rack-width` dans appwindow.slint). Ecrites en
+// deux endroits, elles finiraient par diverger, et la fenetre couperait une colonne
+// ou laisserait une bande vide — c'est exactement le defaut qu'elles corrigent.
+export global StripMetrics {
+    // Largeur d'une tranche. Gabarit FIXE : c'est ce qui aligne les faders et les
+    // grilles d'envoi d'un bout a l'autre de la rangee.
+    out property <length> width: 160px;
+    // Le filet qui separe deux tranches — le `spacing` de la rangee.
+    out property <length> hairline: 1px;
+    // Le pas de la rangee : une tranche plus son filet.
+    out property <length> pitch: width + hairline;
+    // L'ecart sombre entre SOURCES et le reste. Du vide, pas un trait.
+    out property <length> section-gap: 5px;
 }

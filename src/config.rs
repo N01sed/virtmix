@@ -22,15 +22,35 @@ pub const DEFAULT_MIC: &str = "micro-virtuel";
 /// d'une session a l'autre.
 pub const MAX_OUTPUTS: usize = 5;
 
-/// Nombre d'emplacements de micro virtuel (B1..B3). B1 est toujours actif.
-pub const MAX_MICS: usize = 3;
+/// Nombre de micros virtuels : **un seul**, et son nom n'est pas un choix.
+///
+/// C'est LA sortie de l'application — la fonction meme du projet — pas un
+/// peripherique parmi d'autres. En proposer trois, configurables, etait une
+/// mauvaise lecture du cahier des charges : les emplacements B1..B3 devaient etre
+/// des ENTREES materielles, et le sont devenus (cf. `MAX_INPUTS`).
+pub const MAX_MICS: usize = 1;
+
+/// Nombre d'emplacements d'entree materielle (IN 1..IN 3).
+///
+/// Le pendant des sorties A1..A5 : la rangee ne montre que les entrees qu'on a
+/// choisies. Sans ca, tout ce que la machine expose s'y retrouvait — profils
+/// inutilises d'une carte, boucles noyau, plomberie Bluetooth — et laissait croire
+/// que la table les utilise.
+///
+/// Etiquetes « IN 1..3 » et non « B1..B3 » : la lettre B designe une DESTINATION
+/// (l'envoi vers le micro virtuel), une entree est un point de depart.
+pub const MAX_INPUTS: usize = 3;
 
 /// Les noeuds cibles, tels qu'ils sont conserves sur disque.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
-    /// Les micros B1..Bn — ce que Discord et OBS entendent. Longueur `MAX_MICS`
-    /// apres `resolve`, B1 jamais vide.
+    /// Le micro virtuel — ce que Discord et OBS entendent. Longueur `MAX_MICS`
+    /// apres `resolve`, et toujours `DEFAULT_MIC` : ce n'est plus un reglage.
+    /// Reste une liste parce que tout le cablage raisonne en emplacements.
     pub mics: Vec<String>,
+    /// Les entrees materielles IN 1..3, dans l'ordre des emplacements ; "" = libre.
+    /// Une entree absente d'ici n'a pas de tranche.
+    pub inputs: Vec<String>,
     /// Les sorties A1..An dans l'ordre des boutons ; "" = emplacement libre. La
     /// premiere recoit les bus crees par `create_bus` et sert de repere a `is_bus`.
     pub outputs: Vec<String>,
@@ -40,6 +60,7 @@ impl Config {
     pub(crate) const fn empty() -> Self {
         Config {
             mics: Vec::new(),
+            inputs: Vec::new(),
             outputs: Vec::new(),
         }
     }
@@ -59,6 +80,16 @@ pub fn mic(i: usize) -> String {
 /// Tous les micros, emplacements libres compris.
 pub fn mics() -> Vec<String> {
     read().mics
+}
+
+/// L'entree de l'emplacement `i` (0 = IN 1), ou "" s'il est libre / hors bornes.
+pub fn input(i: usize) -> String {
+    read().inputs.get(i).cloned().unwrap_or_default()
+}
+
+/// Toutes les entrees, emplacements libres compris (donc de longueur `MAX_INPUTS`).
+pub fn inputs() -> Vec<String> {
+    read().inputs
 }
 
 /// La sortie de l'emplacement `i` (0 = A1), ou "" : `audio::set_link` ignore alors
@@ -85,9 +116,9 @@ pub fn current() -> Config {
 /// Ajuste les emplacements du profil deja adopte au materiel present. Appele au
 /// demarrage, et a chaque import : un profil venu d'une autre machine designe des
 /// peripheriques qui n'existent pas forcement ici.
-pub fn init(devices: &[Device], default_output: &str) {
+pub fn init(hw: &Hardware, deja_reglees: &[String]) {
     let stored = read();
-    let resolved = resolve(&stored, devices, default_output);
+    let resolved = resolve(&stored, hw, deja_reglees);
     // Ne rien reecrire si rien n'a bouge.
     if resolved != stored {
         profile::set_slots(resolved);
@@ -114,16 +145,21 @@ pub fn set_output(i: usize, name: &str) -> Config {
     cfg
 }
 
-/// Nomme (ou vide) l'emplacement de micro `i`. Meme regle de non-doublon ; creer et
-/// purger les noeuds reste a l'appelant (`audio::vmic::ensure_all`).
-pub fn set_mic(i: usize, name: &str) -> Config {
+/// Affecte une entree materielle a l'emplacement `i` ("" = liberer) et renvoie ce
+/// qui a REELLEMENT ete retenu. Meme regle de non-doublon que les sorties : deux
+/// emplacements sur la meme entree donneraient deux tranches pour un seul micro.
+///
+/// Le re-cablage revient a l'appelant : liberer un emplacement doit couper les
+/// envois de la tranche qui disparait, sans quoi ses liens survivraient a son
+/// affichage.
+pub fn set_input(i: usize, name: &str) -> Config {
     let mut cfg = read();
-    if i >= MAX_MICS {
+    if i >= MAX_INPUTS {
         return cfg;
     }
-    pad(&mut cfg.mics, MAX_MICS);
-    let deja_pris = !name.is_empty() && cfg.mics.iter().enumerate().any(|(j, n)| j != i && n == name);
-    cfg.mics[i] = if deja_pris {
+    pad(&mut cfg.inputs, MAX_INPUTS);
+    let deja_pris = !name.is_empty() && cfg.inputs.iter().enumerate().any(|(j, n)| j != i && n == name);
+    cfg.inputs[i] = if deja_pris {
         String::new()
     } else {
         name.to_string()
@@ -152,10 +188,25 @@ fn dedup(slots: &mut [String]) {
     }
 }
 
+/// Ce que la machine expose, tel que `resolve` en a besoin. Regroupe pour que la
+/// signature reste lisible : quatre listes et deux defauts feraient six arguments
+/// qu'on finirait par intervertir.
+pub struct Hardware {
+    pub outputs: Vec<Device>,
+    pub default_output: String,
+    pub inputs: Vec<Device>,
+    pub default_input: String,
+}
+
 /// Ajuste une configuration au materiel present. Sans I/O : c'est la regle de
 /// choix, et elle est testee comme telle.
-fn resolve(stored: &Config, devices: &[Device], default_output: &str) -> Config {
-    let exists = |name: &str| devices.iter().any(|d| d.name == name);
+///
+/// `deja_reglees` : les entrees dont le pupitre conserve deja des reglages. Elles
+/// servent UNIQUEMENT a la premiere ouverture d'un profil ecrit avant que les
+/// emplacements d'entree n'existent — sans elles, la mise a jour viderait la
+/// section SOURCES d'une installation qui marchait.
+fn resolve(stored: &Config, hw: &Hardware, deja_reglees: &[String]) -> Config {
+    let exists = |name: &str| hw.outputs.iter().any(|d| d.name == name);
 
     let mut outputs = stored.outputs.clone();
     pad(&mut outputs, MAX_OUTPUTS);
@@ -164,11 +215,11 @@ fn resolve(stored: &Config, devices: &[Device], default_output: &str) -> Config 
     // Un nom absent reste en place. On n'intervient que si PLUS AUCUNE sortie
     // configuree n'est utilisable.
     if !outputs.iter().any(|n| !n.is_empty() && exists(n)) {
-        let secours = [default_output]
+        let secours = [hw.default_output.as_str()]
             .into_iter()
             .find(|n| !n.is_empty() && exists(n))
             .map(str::to_string)
-            .or_else(|| devices.first().map(|d| d.name.clone()));
+            .or_else(|| hw.outputs.first().map(|d| d.name.clone()));
         // Dans le premier emplacement LIBRE : remplacer d'autorite un choix
         // delibere serait pire que de laisser corriger dans ⚙.
         if let (Some(n), Some(libre)) = (secours, outputs.iter().position(String::is_empty)) {
@@ -176,15 +227,43 @@ fn resolve(stored: &Config, devices: &[Device], default_output: &str) -> Config 
         }
     }
 
-    let mut mics = stored.mics.clone();
-    pad(&mut mics, MAX_MICS);
-    dedup(&mut mics);
-    // B1 n'est jamais vide, et sa valeur n'est JAMAIS remplacee si elle existe.
-    if mics[0].is_empty() {
-        mics[0] = DEFAULT_MIC.to_string();
+    // Le micro virtuel n'est plus un reglage : un seul, toujours le meme nom. Un
+    // profil qui en nommait un autre voit donc le sien remplace — `vmic::ensure_all`
+    // cree le bon et decharge l'ancien.
+    let mics = vec![DEFAULT_MIC.to_string()];
+
+    let mut inputs = stored.inputs.clone();
+    pad(&mut inputs, MAX_INPUTS);
+    dedup(&mut inputs);
+    // Comme pour les sorties : un nom absent reste en place, on n'intervient que
+    // si AUCUNE entree n'est declaree. C'est le cas d'un profil anterieur aux
+    // emplacements d'entree, et celui d'une machine neuve.
+    if inputs.iter().all(String::is_empty) {
+        let present = |n: &String| hw.inputs.iter().any(|d| &d.name == n);
+        let candidats = deja_reglees
+            .iter()
+            .filter(|n| !n.is_empty() && present(n))
+            .cloned()
+            .chain(
+                [hw.default_input.clone()]
+                    .into_iter()
+                    .filter(|n| !n.is_empty() && present(n)),
+            )
+            .chain(hw.inputs.first().map(|d| d.name.clone()));
+        for n in candidats {
+            if inputs.contains(&n) {
+                continue;
+            }
+            let Some(libre) = inputs.iter().position(String::is_empty) else { break };
+            inputs[libre] = n;
+        }
     }
 
-    Config { mics, outputs }
+    Config {
+        mics,
+        inputs,
+        outputs,
+    }
 }
 
 // ---- lecture du document ----
@@ -204,6 +283,9 @@ pub(crate) fn parse_slots(v: &Value) -> Config {
 
     Config {
         mics: list("mics").unwrap_or_else(|| vec![field("mic")]),
+        // Absente d'un profil ecrit avant les emplacements d'entree : `resolve` la
+        // remplit alors avec les entrees deja reglees.
+        inputs: list("inputs").unwrap_or_default(),
         outputs: list("outputs").unwrap_or_else(|| vec![field("a1"), field("a2")]),
     }
 }

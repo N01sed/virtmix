@@ -5,14 +5,18 @@
 // plantage. Nommer ce qui manque et la commande qui l'installe transforme un
 // "l'appli ne marche pas" en une minute de travail.
 
-import { Palette } from "theme.slint";
-import { FlatButton } from "widgets.slint";
+import { Palette, Type } from "theme.slint";
+import { Btn, Tag } from "widgets.slint";
 
 export component PreflightWindow inherits Window {
-    title: "VirtMix — prerequis manquants";
+    title: "VirtMix — missing prerequisites";
     preferred-width: 620px;
-    preferred-height: 340px;
+    preferred-height: 360px;
     background: Palette.bg;
+    // Police unique du systeme graphique. Embarquee via `ui/fonts` : elle n'est
+    // pas supposee installee sur la machine.
+    default-font-family: "IBM Plex Mono";
+    default-font-size: 11px;
 
     // Le texte complet, mis en forme par `preflight::Report::fatal_text`. La
     // fenetre ne decide de rien : elle affiche le verdict.
@@ -23,48 +27,63 @@ export component PreflightWindow inherits Window {
         padding: 0px;
         spacing: 0px;
 
+        // ---- En-tete ----
+        // Rouge, la seule fois de l'application ou il ne signale pas un mute : ici,
+        // rien ne peut fonctionner, et c'est bien une impasse.
         Rectangle {
-            height: 52px;
-            background: Palette.panel;
+            background: Palette.bg;
             Rectangle {
                 y: parent.height - 1px;
                 width: parent.width;
                 height: 1px;
-                background: Palette.bevel;
+                background: Palette.grid;
             }
             HorizontalLayout {
-                padding: 12px;
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 10px;
                 Text {
-                    text: "VirtMix — impossible de demarrer";
+                    text: "VIRTMIX";
                     color: Palette.text;
-                    font-size: 16px;
-                    font-weight: 800;
-                    letter-spacing: 1px;
+                    font-size: Type.title;
+                    font-weight: 700;
+                    letter-spacing: Type.title-ls;
                     vertical-alignment: center;
                 }
+                Tag {
+                    label: "CANNOT START";
+                    accent: Palette.red;
+                }
+                // Sans ce ressort, l'espace restant irait a l'etiquette, qui
+                // s'etirerait sur toute la barre.
+                Rectangle { horizontal-stretch: 1; }
             }
         }
 
+        // ---- Le verdict ----
         Rectangle {
-            background: Palette.well;
+            background: Palette.bg;
             VerticalLayout {
-                padding: 18px;
+                padding: 14px;
                 spacing: 14px;
                 Text {
                     text: root.message;
-                    color: Palette.text;
-                    font-size: 13px;
+                    color: Palette.text-strong;
+                    font-size: Type.body;
+                    font-weight: 500;
                     wrap: word-wrap;
                     vertical-alignment: top;
                 }
                 Rectangle { vertical-stretch: 1; }
                 HorizontalLayout {
                     alignment: end;
-                    FlatButton {
-                        width: 110px;
-                        height: 30px;
+                    Btn {
                         primary: true;
-                        text: "FERMER";
+                        label: "CLOSE";
+                        font-size: Type.label;
+                        letter-spacing: Type.label-ls;
                         clicked => { root.quit(); }
                     }
                 }

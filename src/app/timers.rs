@@ -28,11 +28,21 @@ pub(super) fn start(app: &Rc<App>) {
     app.timers.meter.start(slint::TimerMode::Repeated, Duration::from_millis(40), {
         let app = app.clone();
         move || {
-            let live: Vec<u32> = app.engine.nodes().iter().map(|n| n.id).collect();
-            if live != app.shown_strip_ids() {
+            // Compare des ENSEMBLES, pas des suites : depuis que la rangee est
+            // triee par section, l'ordre affiche n'est plus celui du moteur. Sans
+            // les deux tris, la comparaison echouerait a chaque image et l'appli
+            // reconstruirait tout 25 fois par seconde.
+            let mut live = app.visible_node_ids();
+            live.sort_unstable();
+            let mut shown = app.shown_strip_ids();
+            shown.sort_unstable();
+            if live != shown {
                 app.rebuild();
             }
             app.update_levels();
+            // Sans effet des que l'ecran est connu — ce qui arrive a la premiere
+            // image suivant l'affichage de la fenetre.
+            app.fit_screen();
         }
     });
 

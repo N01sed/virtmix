@@ -1,27 +1,33 @@
-// Une tranche de la table de mixage. Les commandes affichees dependent de la
-// nature du strip :
-//   bus     : MUTE, A1..An, B1..Bn
-//   micro   : MUTE, FX, selecteur de canal (si plusieurs), A1..An, B1..Bn
-//   materiel: MUTE seulement (il EST deja la sortie, le router sur lui-meme n'a
-//             pas de sens)
+// Une tranche de la table de mixage : gabarit FIXE (largeur dans `StripMetrics`).
+//
+// Fixe, parce que c'est ce qui rend la rangee lisible : les faders sont a la meme
+// hauteur d'une tranche a l'autre, les grilles d'envoi s'alignent, et l'oeil compare
+// des niveaux au lieu de chercher des boutons. D'ou la rangee de canal conservee
+// meme quand elle est vide, et les emplacements d'envoi libres qui gardent leur
+// case (un point) au lieu de disparaitre.
+//
+// Ce qui s'affiche depend de la nature de la tranche :
+//   entree materielle : canal, MUTE, FX, envois A/B
+//   bus               : MUTE, envois A/B
+//   micro virtuel     : MUTE, FX, envois A/B
+//   sortie            : MUTE seul — elle EST la destination, s'envoyer sur
+//                       soi-meme n'a pas de sens
 
-import { Slider } from "std-widgets.slint";
-import { Palette } from "theme.slint";
-import { FlatButton, ToggleBar, VuMeter } from "widgets.slint";
+import { Palette, Type, StripMetrics } from "theme.slint";
+import { Btn, Meter, Fader, SendCell } from "widgets.slint";
 import { Strip, OutputSlot, MicSlot } from "types.slint";
 
 export component StripView inherits Rectangle {
     in property <Strip> strip;
     in property <float> level;
     // Les emplacements de sortie, dans le meme ordre que `strip.routed-to-outputs`.
-    // Un emplacement libre n'a nulle part ou envoyer : son bouton est masque.
     in property <[OutputSlot]> output-slots;
     // Les emplacements de micro virtuel, dans le meme ordre que
-    // `strip.routed-to-mics`. Meme regle : un emplacement libre masque son bouton.
+    // `strip.routed-to-mics`.
     in property <[MicSlot]> mic-slots;
     // false = le noise gate n'est pas installable sur cette machine (cf.
     // `preflight`). Le bouton reste montre — c'est une fonction de l'appli — mais
-    // il ne s'ouvre pas sur un popup dont aucun reglage ne s'appliquerait.
+    // il ne s'ouvre pas sur un drawer dont aucun reglage ne s'appliquerait.
     in property <bool> fx-available: true;
 
     callback volume-changed(float);
@@ -30,205 +36,311 @@ export component StripView inherits Rectangle {
     callback send-to-mic(int, bool);      // (emplacement B, allume ?)
     callback set-mic-channel(int);
     callback open-gate();
-    callback remove-bus();
 
-    // Confirmation locale a ce strip : chaque tranche a la sienne, une confirmation
-    // en cours sur un bus ne suit pas le clic sur un autre.
-    property <bool> confirm-remove: false;
+    // Une tranche absente garde tout ce qu'on lui a regle, mais ne se manipule plus :
+    // il n'y a rien au bout.
+    property <bool> live: strip.present;
+    // Une SORTIE n'a pas d'envois — elle EST la destination.
+    //
+    // `is-bus` est vrai pour A1 (elle se pilote comme un bus, et c'est a ce titre
+    // qu'elle est une colonne du Bus Mapper), ce qui lui donnait la grille d'envois
+    // des bus : depuis A1 on pouvait s'envoyer sur A2 et sur B1. Or les bus qui
+    // alimentent A1 envoient DEJA sur B1 en amont — le meme son y arrivait deux
+    // fois, par deux chemins de longueurs differentes, et ce qu'on entend alors
+    // n'est pas plus fort, c'est deforme. A2 ne l'a jamais propose ; A1 non plus,
+    // desormais.
+    property <bool> is-output: strip.kind == 3;
+    property <bool> has-sends: !root.is-output && (strip.is-bus || strip.is-source);
 
-    width: 118px;
-    background: strip.is-bus ? Palette.strip-bus : (strip.is-source ? Palette.strip-source : Palette.strip);
-    border-width: 1px;
-    border-color: Palette.panel-line;
+    // Une couleur par nature. C'est la seule chose qui distingue les tranches entre
+    // elles : le fond reste noir partout.
+    //
+    // Il n'y a plus de nature « DEVICE » : un sink materiel qu'aucun emplacement
+    // A1..A5 ne reclame n'a plus de tranche du tout (cf. `shows_in_rack`). Une
+    // tranche de sortie porte donc TOUJOURS une lettre.
+    property <color> type-color: !root.live ? #444444
+        : strip.kind == 0 ? Palette.green
+        : strip.kind == 1 ? Palette.text-dim
+        : strip.kind == 2 ? Palette.amber
+        : Palette.cyan;
+    property <string> type-label: strip.kind == 0 ? "HW INPUT"
+        : strip.kind == 1 ? "APP"
+        : strip.kind == 2 ? "BUS"
+        : strip.kind == 4 ? "VIRTUAL MIC"
+        : "OUTPUT " + root.output-slots[strip.output-self].label;
+
+    // Le volume en dB. L'echelle wpctl est cubique (gain = v³, cf. SESSION_NOTES),
+    // d'ou 20·log10(v³) = 60·log10(v) : 100 % = 0 dB, 50 % ≈ -18 dB. Slint n'ayant
+    // pas de formatage a decimales fixes, la partie entiere et la decimale sont
+    // composees a la main — « -3.5 dB » se lit mieux que « -3.5000001 dB ».
+    property <float> db: 60 * log(max(strip.volume, 0.0001), 10);
+    property <float> db-abs: abs(root.db);
+    property <string> db-label: strip.volume <= 0.001
+        ? "-∞ dB"
+        : (root.db < -0.05 ? "-" : "") + floor(root.db-abs) + "." + floor(mod(root.db-abs, 1.0) * 10) + " dB";
+
+    width: StripMetrics.width;
+    background: Palette.bg;
 
     VerticalLayout {
-        padding: 10px;
-        spacing: 6px;
+        padding: 0px;
+        spacing: 0px;
 
-        // plaque de nom : lisere sombre, style etiquette de rack
+        // ---- Nom + nature ----
+        // Hauteur FIXE, comme toutes les zones de la tranche : sans elle, Slint
+        // distribue l'espace restant aux Rectangle sans dimension, et l'en-tete
+        // s'etire d'autant plus que la tranche a peu de commandes — les faders ne
+        // sont alors plus a la meme hauteur d'une tranche a l'autre.
         Rectangle {
-            height: 36px;
-            background: Palette.well;
-            border-width: 1px;
-            border-color: Palette.panel-line;
-            Text {
-                text: strip.name;
-                color: Palette.text;
-                font-size: 12px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                wrap: word-wrap;
-                width: parent.width - 8px;
-            }
-        }
-
-        // VU-metre + fader cote a cote
-        HorizontalLayout {
-            height: 210px;
-            spacing: 8px;
-            alignment: center;
-            VuMeter {
-                height: parent.height;
-                level: root.level;
-            }
-            Slider {
-                orientation: vertical;
-                height: parent.height;
-                minimum: 0;
-                maximum: 1;
-                value: strip.volume;
-                changed(v) => { root.volume-changed(v); }
-            }
-        }
-
-        Rectangle {
-            height: 20px;
-            background: Palette.well;
-            border-width: 1px;
-            border-color: Palette.panel-line;
-            Text {
-                text: round(strip.volume * 100) + "%";
-                color: Palette.text-dim;
-                font-size: 11px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
-
-        ToggleBar {
-            text: strip.muted ? "● MUTE" : "MUTE";
-            active: strip.muted;
-            active-color: Palette.accent-mute;
-            clicked => { root.mute-toggled(!strip.muted); }
-        }
-
-        // Popup noise gate (micros uniquement : n'a de sens que sur une entree).
-        if strip.is-source: ToggleBar {
-            text: strip.fx-active ? "● FX" : "FX";
-            active: strip.fx-active;
-            enabled: root.fx-available;
-            active-color: Palette.accent-primary;
-            clicked => { root.open-gate(); }
-        }
-
-        // Selecteur de canal du micro (ex. entree 1..12 de l'iD14 en pro).
-        // Le canal choisi est celui monitore (A1) et envoye (-> MIC).
-        if strip.is-source && strip.mic-channels > 1: HorizontalLayout {
-            height: 24px;
-            spacing: 2px;
+            height: 56px;
+            background: Palette.bg;
+            // Filet de separation : le seul trait de la tranche, a peine visible.
             Rectangle {
-                width: 22px;
-                background: Palette.control;
-                border-width: 1px;
-                border-color: Palette.panel-line;
-                TouchArea {
-                    clicked => { root.set-mic-channel(clamp(strip.mic-channel - 1, 0, strip.mic-channels - 1)); }
-                }
-                Text { text: "◀"; color: Palette.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.hairline;
             }
-            Rectangle {
-                horizontal-stretch: 1;
-                background: Palette.well;
-                border-width: 1px;
-                border-color: Palette.panel-line;
+            VerticalLayout {
+                padding-left: 9px;
+                padding-right: 9px;
+                padding-top: 9px;
+                padding-bottom: 7px;
+                spacing: 3px;
                 Text {
-                    text: "IN " + (strip.mic-channel + 1);
-                    color: Palette.text-dim;
-                    font-size: 11px;
+                    // Le nom prend la place qui reste : l'etiquette de nature se cale
+                    // ainsi en bas de l'en-tete, a la meme hauteur pour toutes les
+                    // tranches, que le nom tienne sur une ligne ou deux.
+                    vertical-stretch: 1;
+                    text: strip.name;
+                    color: root.live ? Palette.text : Palette.text-hint;
+                    font-size: Type.strip-name;
                     font-weight: 700;
-                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.live ? root.type-label : root.type-label + " — OFFLINE";
+                    color: root.type-color;
+                    font-size: Type.micro;
+                    font-weight: 600;
+                    letter-spacing: Type.micro-ls;
+                }
+            }
+        }
+
+        // ---- Canal du micro ----
+        // Hauteur reservee meme sans selecteur : c'est ce qui aligne tous les faders
+        // de la rangee. Une tranche sans canal montre une bande vide, pas un trou.
+        Rectangle {
+            height: 34px;
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.hairline;
+            }
+            if strip.is-source && strip.mic-channels > 1: HorizontalLayout {
+                alignment: center;
+                spacing: 5px;
+                Text {
+                    text: "◂";
+                    color: Palette.text-hint;
+                    font-size: Type.body;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    TouchArea {
+                        clicked => { root.set-mic-channel(clamp(strip.mic-channel - 1, 0, strip.mic-channels - 1)); }
+                    }
+                }
+                Text {
+                    text: "CH " + (strip.mic-channel + 1);
+                    color: Palette.text-strong;
+                    font-size: Type.body;
+                    font-weight: 600;
+                    letter-spacing: Type.body-ls;
                     vertical-alignment: center;
                 }
-            }
-            Rectangle {
-                width: 22px;
-                background: Palette.control;
-                border-width: 1px;
-                border-color: Palette.panel-line;
-                TouchArea {
-                    clicked => { root.set-mic-channel(clamp(strip.mic-channel + 1, 0, strip.mic-channels - 1)); }
+                Text {
+                    text: "▸";
+                    color: Palette.text-hint;
+                    font-size: Type.body;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    TouchArea {
+                        clicked => { root.set-mic-channel(clamp(strip.mic-channel + 1, 0, strip.mic-channels - 1)); }
+                    }
                 }
-                Text { text: "▶"; color: Palette.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
             }
         }
 
-        // A1..An (Voicemeeter) : un bouton par sortie configuree, tous independants.
-        // Allumer A1 + A2 + A3, c'est entendre le meme strip sur les trois en meme
-        // temps — l'interface, mes AirPods, le casque de quelqu'un d'autre.
+        // ---- VU-metre + fader ----
+        // Prend toute la hauteur restante : une fenetre plus haute donne des faders
+        // plus longs, donc plus fins a regler. L'alignement tient parce que tout ce
+        // qui l'entoure a une hauteur fixe — y compris la place reservee au bouton FX.
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 160px;
+            opacity: root.live ? 1.0 : 0.35;
+            HorizontalLayout {
+                padding-top: 14px;
+                padding-bottom: 4px;
+                spacing: 12px;
+                alignment: center;
+                Meter {
+                    level: root.level;
+                    lit: root.live && !strip.muted;
+                    // Trois lectures, trois couleurs :
+                    //   vert  — le signal de la table (entrees, bus, emplacements) ;
+                    //   cyan  — un micro virtuel : ce qu'il porte n'est pas du son
+                    //           qu'on ecoute, c'est du son qu'on envoie ;
+                    //   gris  — un peripherique materiel. Volontairement PAS une
+                    //           couleur signal : le guide n'en fixe que quatre, et
+                    //           en inventer une cinquieme pour « bout de chaine »
+                    //           affaiblirait le sens des autres. Le neutre dit assez
+                    //           que rien ne part de la.
+                    accent: strip.kind == 4 ? Palette.cyan : Palette.green;
+                }
+                Fader {
+                    value: strip.volume;
+                    enabled: root.live;
+                    changed(v) => { root.volume-changed(v); }
+                }
+            }
+        }
+
+        // ---- Valeur ----
+        Rectangle {
+            height: 34px;
+            Text {
+                text: root.db-label;
+                color: !root.live ? #444444 : strip.muted ? Palette.text-hint : Palette.text;
+                font-size: Type.value;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // ---- Commandes ----
+        // Bloc de hauteur FIXE, comme tout le reste de la tranche : MUTE, la place du
+        // bouton FX, puis les deux grilles d'envoi — ou, faute d'envois, ce qu'il faut
+        // savoir a leur place. C'est ce bloc qui aligne les grilles d'un bout a l'autre
+        // de la rangee ; sans hauteur fixe, l'espace disponible s'y engouffre et les
+        // tranches sans envois remontent leurs commandes.
+        Rectangle {
+            height: 118px;
+            VerticalLayout {
+                padding-left: 9px;
+                padding-right: 9px;
+                spacing: 4px;
+
+                Btn {
+                    label: strip.muted ? "MUTED" : "MUTE";
+                    active: strip.muted;
+                    accent: Palette.red;
+                    enabled: root.live;
+                    font-size: Type.label-sm;
+                    letter-spacing: Type.label-sm-ls;
+                    clicked => { root.mute-toggled(!strip.muted); }
+                }
+
+                // La chaine d'effets, sur les entrees seulement : elle traite ce qui
+                // ENTRE (gate puis compresseur), pas ce qui sort. Sa place reste prise
+                // sur les autres tranches.
+                if !strip.is-source: Rectangle { height: 28px; }
+                if strip.is-source: Btn {
+                    label: strip.fx-active ? "FX ● ON" : "FX OFF";
+                    active: strip.fx-active;
+                    accent: Palette.cyan;
+                    enabled: root.fx-available && root.live;
+                    font-size: Type.label-sm;
+                    letter-spacing: Type.label-sm-ls;
+                    clicked => { root.open-gate(); }
+                }
+
+                Rectangle {
+                    height: 46px;
+                    // ---- Envois A1..A5 puis B1..B3 ----
+                    // Des grilles, pas des piles : les cases restent a la meme place
+                    // meme quand l'emplacement est libre. Tous les envois sont
+                    // independants — allumer A1 + A2 + A3, c'est entendre la meme
+                    // tranche sur les trois en meme temps, ce qui est tout l'interet.
+                    if root.has-sends: VerticalLayout {
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 3px;
+                            for slot[i] in root.output-slots: SendCell {
+                                horizontal-stretch: 1;
+                                label: slot.label;
+                                // Un strip ne se propose pas de s'envoyer vers
+                                // lui-meme : la case reste, vide, pour ne pas decaler
+                                // les autres.
+                                configured: slot.configured && i != strip.output-self;
+                                active: strip.routed-to-outputs[i];
+                                enabled: slot.present && root.live;
+                                accent: Palette.green;
+                                clicked => { root.route-to-output(i, !strip.routed-to-outputs[i]); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 3px;
+                            for slot[i] in root.mic-slots: SendCell {
+                                horizontal-stretch: 1;
+                                label: slot.label;
+                                configured: slot.configured && i != strip.mic-self;
+                                active: strip.routed-to-mics[i];
+                                enabled: root.live;
+                                accent: Palette.cyan;
+                                clicked => { root.send-to-mic(i, !strip.routed-to-mics[i]); }
+                            }
+                            // La rangee A est une grille de cinq : sans ce vide, la
+                            // case B unique s'etirerait sur toute la largeur et se
+                            // lirait comme un bouton, pas comme une case de grille.
+                            // Elle garde donc le pas de ses voisines du dessus.
+                            Rectangle { horizontal-stretch: root.output-slots.length - 1; }
+                        }
+                    }
+                    // Une sortie n'a pas d'envois : elle EST la destination. Le dire
+                    // vaut mieux que laisser un trou.
+                    if !root.has-sends: Text {
+                        width: parent.width;
+                        // Le fader d'un peripherique est son volume MATERIEL, en aval
+                        // de tout le reste : le dire evite de le confondre avec le
+                        // fader de l'emplacement qui l'alimente.
+                        text: !root.live ? "SETTINGS KEPT\nAWAITING DEVICE"
+                            : "MASTER FADER\nNO SENDS";
+                        color: Palette.text-off;
+                        font-size: Type.micro;
+                        font-weight: 500;
+                        letter-spacing: Type.body-ls;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // Le nom sous lequel les applications voient ce micro virtuel : c'est ce que
+        // l'utilisateur cherchera dans la liste de Discord ou d'OBS.
         //
-        // Sur un bus : allumer/couper le retour sans toucher au send MIC.
-        // Sur un micro : le retour son (on s'entend dans le casque).
-        if strip.is-bus || strip.is-source: VerticalLayout {
-            // A 0 ici : le VerticalLayout ajouterait sinon un ecart entre CHAQUE
-            // emplacement du modele, y compris les masques (Slint ne retire pas un
-            // enfant de la mise en page pour une simple hauteur nulle). Avec assez
-            // d'emplacements libres — le cas courant a 5 sorties — ces ecarts
-            // fantomes s'additionnaient et laissaient des trous morts dans la
-            // tranche. La respiration est donc portee par CHAQUE bouton lui-meme
-            // (30px = 24px visibles + 6px d'ecart), pas par le conteneur.
-            spacing: 0px;
-            for slot[i] in root.output-slots: out-row := Rectangle {
-                // Emplacement libre : rien a montrer, et surtout aucune place
-                // reservee. Peripherique absent : on garde le bouton (le reglage
-                // existe) mais on le grise. Et un strip ne propose pas de s'envoyer
-                // vers lui-meme.
-                property <bool> shown: slot.configured && i != strip.output-self;
-                height: out-row.shown ? 30px : 0px;
-                ToggleBar {
-                    visible: out-row.shown;
-                    y: 0px;
-                    height: 24px;
-                    text: slot.label;
-                    active: strip.routed-to-outputs[i];
-                    enabled: slot.present;
-                    active-color: Palette.accent-a1;
-                    clicked => { root.route-to-output(i, !strip.routed-to-outputs[i]); }
-                }
+        // Hauteur RESERVEE sur toutes les tranches, comme la place du bouton FX : ce
+        // texte n'existe que sur les micros virtuels, et sans cette reserve il volait
+        // sa hauteur au fader — la tranche B1 remontait alors ses commandes de 26px
+        // et cassait l'alignement de toute la rangee. Le defaut ne se voyait pas
+        // tant que les micros virtuels n'avaient pas de tranche du tout.
+        Rectangle {
+            height: 26px;
+            if strip.kind == 4: Text {
+                width: parent.width;
+                text: "SEEN BY APPS AS\n« " + root.mic-slots[strip.mic-self].name + " »";
+                color: Palette.text-off;
+                font-size: Type.micro;
+                font-weight: 500;
+                letter-spacing: Type.body-ls;
+                horizontal-alignment: center;
             }
         }
 
-        // Envoyer ce strip dans un micro virtuel (ce que Discord entend). Le cote
-        // Rust distingue bus et micro : un micro envoie le canal choisi, un bus
-        // part de son noeud brut. B1..Bn sont independants, comme A1..An : un
-        // strip peut alimenter plusieurs micros virtuels a la fois.
-        if strip.is-bus || strip.is-source: VerticalLayout {
-            // Meme correctif que pour A1..An ci-dessus : la respiration est portee
-            // par chaque bouton, pas par le conteneur, sinon B2/B3 libres laissent
-            // des trous morts.
-            spacing: 0px;
-            for slot[i] in root.mic-slots: mic-row := Rectangle {
-                // Meme regle que pour A1..An : emplacement libre = bouton masque,
-                // et aucune place reservee pour lui.
-                height: slot.configured ? 30px : 0px;
-                ToggleBar {
-                    visible: slot.configured;
-                    y: 0px;
-                    height: 24px;
-                    text: strip.routed-to-mics[i] ? ("● " + slot.label) : ("→ " + slot.label);
-                    active: strip.routed-to-mics[i];
-                    active-color: Palette.accent-mic;
-                    clicked => { root.send-to-mic(i, !strip.routed-to-mics[i]); }
-                }
-            }
-        }
-
-        // Retirer un bus qu'on a cree ici. Absent des bus declares dans la conf
-        // PipeWire de l'utilisateur : ceux-la ne nous appartiennent pas.
-        if strip.removable: FlatButton {
-            height: 22px;
-            font-size: 10px;
-            primary: root.confirm-remove;
-            text: root.confirm-remove ? "⚠ CONFIRMER" : "✕ RETIRER";
-            clicked => {
-                if (root.confirm-remove) {
-                    root.confirm-remove = false;
-                    root.remove-bus();
-                } else {
-                    root.confirm-remove = true;
-                }
-            }
-        }
+        // Le vide de fin : il ne doit surtout pas etre absorbe par les commandes.
+        Rectangle { height: 10px; }
     }
 }

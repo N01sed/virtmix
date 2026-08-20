@@ -27,7 +27,8 @@ pub use apps::{list_apps, move_app};
 pub use devices::Device;
 pub use engine::{PwEngine, PwNode};
 pub use links::{
-    graph_links, monitor_src, route_bus_to_mic, route_fx_mono, route_mic_to_mic, route_to_output,
+    graph_links, meter_channel, monitor_src, route_bus_to_mic, route_fx_mono, route_mic_to_mic,
+    route_to_output,
     set_link, source_channel_count,
 };
 pub use loopback::{create_bus, create_bus_as, owned_buses, remove_bus};
@@ -44,4 +45,16 @@ pub(crate) use loopback::slugify;
 // Les noeuds cibles vivent dans `config` : ce sont des CHOIX lus a l'execution.
 // `config::a1` n'est pas reexporte — la sortie principale ne garde un sens que
 // pour `create_bus` et `is_bus`, qui passent par `config` directement.
-pub use crate::config::{mic, mics, output, outputs};
+pub use crate::config::{inputs, mic, mics, output, outputs};
+
+/// Ce que la machine expose, releve d'un coup. Les quatre appels a `pactl` sont
+/// faits ensemble : `config::resolve` les veut cohérents entre eux, et les repartir
+/// dans le code appelant finissait par en oublier un.
+pub fn hardware() -> crate::config::Hardware {
+    crate::config::Hardware {
+        outputs: devices::outputs(),
+        default_output: devices::default_output(),
+        inputs: devices::inputs(),
+        default_input: devices::default_input(),
+    }
+}

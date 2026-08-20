@@ -113,6 +113,30 @@ impl Default for Profile {
     }
 }
 
+/// Les `node.name` des entrees que le pupitre ROUTAIT vers quelque chose.
+///
+/// Sert a la migration : un profil ecrit avant les emplacements d'entree n'en
+/// declare aucun, et sans cette liste la mise a jour viderait la section SOURCES
+/// d'une installation qui marchait.
+///
+/// Le critere est l'ENVOI, pas la simple presence d'une tranche. Jusqu'ici la
+/// rangee montrait toutes les entrees de la machine et le pupitre en conservait
+/// donc une pour chacune — y compris celles que l'utilisateur n'a jamais
+/// utilisees. Reprendre ces tranches-la reviendrait a remettre en place le
+/// desordre qu'on retire. Un envoi actif, lui, est un geste : quelqu'un a clique.
+pub fn routed_sources() -> Vec<String> {
+    PROFILE
+        .read()
+        .map(|p| {
+            p.strips
+                .iter()
+                .filter(|s| s.is_source && (s.outputs.contains(&true) || s.mics.contains(&true)))
+                .map(|s| s.node.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Un releve de l'etat courant, tel que l'appli l'affiche. C'est ce qui se fusionne
 /// dans le profil conserve : les emplacements A/B n'en font pas partie, ils ne se
 /// deduisent pas du graphe mais du panneau ⚙.
@@ -387,6 +411,7 @@ pub fn to_json(p: &Profile) -> String {
     let v = json!({
         "version": VERSION,
         "outputs": trim(&p.slots.outputs),
+        "inputs": trim(&p.slots.inputs),
         "mics": trim(&p.slots.mics),
         "engine": { "rate": p.engine.rate, "quantum": p.engine.quantum },
         "buses": p.buses.iter().map(bus_json).collect::<Vec<Value>>(),

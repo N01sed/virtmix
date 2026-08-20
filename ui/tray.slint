@@ -31,7 +31,7 @@ export component TrayIcon inherits SystemTrayIcon {
 
     Menu {
         MenuItem {
-            title: "Ouvrir VirtMix";
+            title: "Open console";
             activated => { root.open(); }
         }
 
@@ -40,7 +40,7 @@ export component TrayIcon inherits SystemTrayIcon {
         // Quitter sans enregistrer perd les modifications : autant pouvoir
         // enregistrer sans rouvrir la fenêtre, juste avant de fermer.
         MenuItem {
-            title: root.dirty ? "Enregistrer la config" : "Config enregistrée";
+            title: root.dirty ? "Save config ●" : "Config saved";
             enabled: root.dirty;
             activated => { root.save(); }
         }
@@ -55,16 +55,16 @@ export component TrayIcon inherits SystemTrayIcon {
         // L'état vient de Rust, qui relit le fichier après coup : on n'affiche coché
         // que s'il a réellement été écrit, jamais sur la seule foi du clic.
         MenuItem {
-            title: root.autostart ? "☑ Démarrer avec la session"
-                                  : "☐ Démarrer avec la session";
+            title: root.autostart ? "☑ Start with session"
+                                  : "☐ Start with session";
             activated => { root.toggle-autostart(); }
         }
 
         MenuSeparator {}
 
         MenuItem {
-            title: root.dirty ? "Fermer VirtMix (modifications non enregistrées)"
-                              : "Fermer VirtMix";
+            title: root.dirty ? "Close VirtMix (unsaved changes)"
+                              : "Close VirtMix";
             activated => { root.quit(); }
         }
     }

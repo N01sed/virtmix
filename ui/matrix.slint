@@ -1,17 +1,14 @@
 // Bus Mapper : applications (lignes) -> bus (colonnes).
 //
-// Contenu de la derniere carte du volet ⚙, et non plus une fenetre detachee :
-// router une application ne se decide pas isolement, mais avec les sorties et les
-// micros qui sont a cote. Le titre et la precision viennent de la carte ; il ne
-// reste ici que la grille, qui defile si elle deborde.
+// Onglet de la page reglages, et non fenetre a part : router une application ne se
+// decide pas isolement, mais avec les sorties et les micros qui sont a cote.
 //
 // Une application ne peut aller que vers UN bus a la fois — cliquer la deplace, ne
-// l'ajoute pas. D'ou la pastille ronde facon bouton radio : les cases a cocher de
-// la premiere version laissaient croire a des envois cumulables, comme les boutons
-// A1/A2 des strips, qui eux le sont vraiment.
+// l'ajoute pas. La case est donc pleine ou vide, jamais cumulable comme les grilles
+// A1..A5 d'une tranche, qui elles s'additionnent vraiment.
 
 import { ScrollView } from "std-widgets.slint";
-import { Palette } from "theme.slint";
+import { Palette, Type } from "theme.slint";
 import { MatrixRow } from "types.slint";
 
 export component MatrixPanel {
@@ -21,106 +18,131 @@ export component MatrixPanel {
 
     // Largeurs de la grille : la colonne des applications doit tenir un nom
     // d'application ou presque, les colonnes de bus un nom de bus sur deux lignes.
-    property <length> app-col: 130px;
-    property <length> bus-col: 78px;
-    property <length> row-h: 30px;
+    property <length> app-col: 150px;
+    property <length> bus-col: 86px;
+    property <length> row-h: 32px;
 
     // Rien qui joue : le dire, plutot que de laisser une grille vide qu'on
     // prendrait pour une carte cassee.
     if root.matrix-rows.length == 0: Text {
-        text: "aucune application ne joue pour l'instant";
-        color: Palette.text-dim;
-        font-size: 11px;
+        text: "no application is playing right now";
+        color: Palette.text-off;
+        font-size: Type.body;
+        font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
 
     if root.matrix-rows.length > 0: ScrollView {
+        // Deux `alignment: start` imbriques : sans eux, le cadre de la grille
+        // s'etire a toute la surface disponible et l'en-tete, qui n'a pas de hauteur
+        // propre, avale l'espace vertical restant. La grille doit se dimensionner
+        // sur son contenu et se ranger en haut a gauche.
         VerticalLayout {
-            padding: 10px;
-            spacing: 3px;
             alignment: start;
-
-            // en-tetes de colonnes
             HorizontalLayout {
-                height: 28px;
-                spacing: 3px;
-                Rectangle { width: root.app-col; }
-                for col in root.matrix-cols: Rectangle {
-                    width: root.bus-col;
-                    Text {
-                        // Sans largeur imposee, un nom de bus long se dessine a sa
-                        // taille naturelle et deborde sur la colonne voisine.
-                        width: parent.width - 6px;
-                        text: col;
-                        color: Palette.text-dim;
-                        font-size: 10px;
-                        font-weight: 700;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
-                        overflow: elide;
-                    }
-                }
-            }
+                alignment: start;
+        // Fond de grille : le filet d'un pixel entre les cellules est ce fond qui
+        // transparait, comme entre les tranches et entre les quadrants.
+        Rectangle {
+            background: Palette.grid;
+            border-width: 1px;
+            border-color: Palette.grid;
 
-            // une ligne par application
-            for row in root.matrix-rows: HorizontalLayout {
-                spacing: 3px;
-                Rectangle {
-                    width: root.app-col;
-                    height: root.row-h;
-                    background: Palette.strip-bus;
-                    border-width: 1px;
-                    border-color: Palette.panel-line;
-                    Text {
-                        // Meme raison qu'au-dessus : « PipeWire ALSA [fluidsynth] »
-                        // sortait de sa case, jusqu'a deborder de la carte.
-                        x: 8px;
-                        width: parent.width - 16px;
-                        text: row.label;
-                        color: Palette.text;
-                        font-size: 11px;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                        overflow: elide;
+            VerticalLayout {
+                padding: 0px;
+                spacing: 1px;
+
+                // ---- En-tetes de colonnes ----
+                // Hauteur fixe : un nom de bus tient sur trois lignes au plus.
+                HorizontalLayout {
+                    height: 44px;
+                    spacing: 1px;
+                    Rectangle {
+                        width: root.app-col;
+                        background: Palette.bg;
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            padding-top: 7px;
+                            padding-bottom: 7px;
+                            Text {
+                                text: "APP";
+                                color: Palette.text-hint;
+                                font-size: Type.micro;
+                                font-weight: 700;
+                                letter-spacing: Type.micro-ls;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    for col in root.matrix-cols: Rectangle {
+                        width: root.bus-col;
+                        background: Palette.bg;
+                        Text {
+                            // Sans largeur imposee, un nom de bus long se dessine a
+                            // sa taille naturelle et deborde sur la colonne voisine.
+                            width: parent.width - 8px;
+                            x: 4px;
+                            text: col;
+                            color: Palette.amber;
+                            font-size: Type.micro;
+                            font-weight: 700;
+                            letter-spacing: Type.micro-ls;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
                     }
                 }
-                for cell[cidx] in row.cells: Rectangle {
-                    width: root.bus-col;
-                    height: root.row-h;
-                    background: cell.active ? Palette.accent-mic
-                              : (touch.has-hover && cell.enabled ? Palette.control-hover
-                                                                 : Palette.control);
-                    border-width: 1px;
-                    border-color: Palette.panel-line;
-                    // Pastille ronde : anneau seul tant que le bus n'est pas celui
-                    // de l'application, plein une fois choisi.
+
+                // ---- Une ligne par application ----
+                for row in root.matrix-rows: HorizontalLayout {
+                    spacing: 1px;
                     Rectangle {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: 14px;
-                        height: 14px;
-                        border-radius: self.width / 2;
-                        border-width: 1px;
-                        border-color: cell.active ? white
-                                    : (touch.has-hover && cell.enabled ? Palette.text
-                                                                       : Palette.text-dim);
+                        width: root.app-col;
+                        height: root.row-h;
+                        background: Palette.bg;
+                        Text {
+                            // Meme raison qu'au-dessus : « PipeWire ALSA [fluidsynth] »
+                            // sortait de sa case, jusqu'a deborder du cadre.
+                            x: 9px;
+                            width: parent.width - 18px;
+                            text: row.label;
+                            color: Palette.text;
+                            font-size: Type.body;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    for cell[cidx] in row.cells: Rectangle {
+                        width: root.bus-col;
+                        height: root.row-h;
+                        background: touch.has-hover && cell.enabled ? Palette.hover : Palette.bg;
+                        // Carre plein quand c'est le bus de l'application, contour
+                        // seul sinon. Douze pixels : assez pour se voir, trop peu
+                        // pour peser dans la grille.
                         Rectangle {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
-                            width: 6px;
-                            height: 6px;
-                            border-radius: self.width / 2;
-                            background: cell.active ? white : transparent;
+                            width: 12px;
+                            height: 12px;
+                            background: cell.active ? Palette.green : Palette.bg;
+                            border-width: 1px;
+                            border-color: cell.active ? Palette.green
+                                        : (touch.has-hover && cell.enabled ? Palette.text-hint
+                                                                          : Palette.border);
+                        }
+                        touch := TouchArea {
+                            enabled: cell.enabled;
+                            mouse-cursor: pointer;
+                            clicked => { root.matrix-toggle(row.src-node, cidx, !cell.active); }
                         }
                     }
-                    touch := TouchArea {
-                        enabled: cell.enabled;
-                        mouse-cursor: pointer;
-                        clicked => { root.matrix-toggle(row.src-node, cidx, !cell.active); }
-                    }
                 }
+            }
+        }
             }
         }
     }

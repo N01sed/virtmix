@@ -15,7 +15,6 @@ use crate::routing;
 
 pub(super) fn wire(app: &Rc<App>) {
     let Some(ui) = app.ui.upgrade() else { return };
-    let Some(gate_win) = app.gate_win.upgrade() else { return };
     let Some(tray) = app.tray.upgrade() else { return };
 
     // ---- Zone de notification ----
@@ -51,13 +50,18 @@ pub(super) fn wire(app: &Rc<App>) {
 
     // Case "Démarrer avec la session". On relit l'etat REEL apres coup : si le
     // fichier n'a pas pu etre ecrit, la case ne doit pas rester cochee pour rien.
+    //
+    // Deux commandes la portent — le menu du tray et le pied de la page reglages —
+    // pour un seul reglage : chacune ecrit, puis les DEUX affichages sont remis a
+    // l'etat lu sur le disque. Sans ca, cocher dans la fenetre laisserait le menu
+    // afficher le contraire.
     tray.on_toggle_autostart({
-        let tray = app.tray.clone();
-        move || {
-            let Some(t) = tray.upgrade() else { return };
-            crate::autostart::set(!t.get_autostart());
-            t.set_autostart(crate::autostart::is_enabled());
-        }
+        let app = app.clone();
+        move || app.toggle_autostart()
+    });
+    ui.on_toggle_autostart({
+        let app = app.clone();
+        move || app.toggle_autostart()
     });
 
     // La seule vraie sortie. La boucle d'evenements s'arrete, `main` rend la main.
@@ -150,6 +154,10 @@ pub(super) fn wire(app: &Rc<App>) {
                         mics: s.routed_to_mics.iter().collect(),
                     },
                 );
+                // Le VU suit le canal envoye. Ici et non dans `change_mic_channel` :
+                // celui-ci ne parle que de cablage audio, le mesurage n'en fait pas
+                // partie — et il ne connait pas l'identifiant du nœud.
+                audio::meter_channel(&node_name, s.id as u32, ch);
                 s.mic_channel = ch;
                 strips.set_row_data(i, s);
                 break;
@@ -172,18 +180,18 @@ pub(super) fn wire(app: &Rc<App>) {
         }
     });
 
-    // ---- Noise gate (fenetre detachee) ----
+    // ---- Chaine d'effets (tiroir de la fenetre) ----
 
-    // Bouton "GATE" d'un micro : ouvre le popup, recontextualise a chaque clic.
+    // Bouton FX d'une tranche : le tiroir est recontextualise a chaque clic.
     ui.on_open_gate({
         let app = app.clone();
         move |node_name, display_name| {
-            let Some(w) = app.gate_win.upgrade() else { return };
+            let Some(w) = app.ui.upgrade() else { return };
             let p = app.gate_params_of(&node_name);
             let c = app.comp_params_of(&node_name);
             let created = fx::is_created(&node_name);
-            w.set_node_name(node_name);
-            w.set_display_name(display_name);
+            w.set_fx_node(node_name);
+            w.set_fx_display(display_name);
             w.set_gate_enabled(p.enabled);
             w.set_gate_threshold(p.threshold_db);
             w.set_gate_attack(p.attack_ms);
@@ -209,31 +217,21 @@ pub(super) fn wire(app: &Rc<App>) {
             w.set_hf_max(hf_max);
             w.set_gate_created(created);
             w.set_confirm_remove(false); // pas de confirmation heritee du micro precedent
-            let _ = w.show();
-        }
-    });
-
-    gate_win.on_close_requested_by_user({
-        let gate_win = app.gate_win.clone();
-        move || {
-            if let Some(w) = gate_win.upgrade() {
-                let _ = w.hide();
-            }
         }
     });
 
     // Les deux effets partagent la meme chaine, donc le meme chemin d'application.
-    gate_win.on_gate_changed({
+    ui.on_gate_changed({
         let app = app.clone();
         move || app.apply_gate()
     });
 
-    gate_win.on_comp_changed({
+    ui.on_comp_changed({
         let app = app.clone();
         move || app.apply_gate()
     });
 
-    gate_win.on_gate_remove({
+    ui.on_gate_remove({
         let app = app.clone();
         move || app.remove_gate()
     });
@@ -250,13 +248,11 @@ pub(super) fn wire(app: &Rc<App>) {
         }
     });
 
-    // ---- Micros virtuels B1..Bn : un nom, pas un choix dans une liste ----
-    // Rien n'empeche de renommer B1 depuis ⚙ ; l'appli, elle, ne le fait jamais
-    // d'elle-meme (cf. `config.rs`).
-    ui.on_set_mic({
+    // ---- Entrees materielles IN 1..3 : un choix dans une liste, comme les sorties ----
+    ui.on_set_input({
         let app = app.clone();
-        move |slot, name| {
-            app.change_mic(slot.max(0) as usize, name.to_string());
+        move |slot, index| {
+            app.change_input(slot.max(0) as usize, index);
         }
     });
 
@@ -322,7 +318,7 @@ pub(super) fn wire(app: &Rc<App>) {
                 });
             if lance.is_err() {
                 w.set_update_checking(false);
-                w.set_update_status("vérification impossible".into());
+                w.set_update_status("check failed".into());
             }
         }
     });
@@ -383,9 +379,9 @@ pub(super) fn wire(app: &Rc<App>) {
                 // Court : la place a cote du titre de la carte est comptee, et un
                 // nom de bus un peu long y serait tronque au milieu du message.
                 ui.set_bus_status(if name.trim().is_empty() {
-                    "donne un nom au bus".into()
+                    "name the bus first".into()
                 } else {
-                    "ce nom existe déjà".into()
+                    "that name is already taken".into()
                 });
                 return;
             }
@@ -468,48 +464,42 @@ impl App {
             .collect()
     }
 
-    /// Change le nom du micro virtuel `slot` et emmene ce qui y etait envoye —
-    /// le pendant exact de `change_output`.
+    /// Change l'entree materielle de l'emplacement `slot`.
     ///
-    /// `""` desactive l'emplacement (normal pour B2/B3). Sur B1, `config::resolve`
-    /// redonnera `DEFAULT_MIC` au prochain demarrage : on ne force pas un
-    /// redemarrage pour un champ texte.
-    fn change_mic(&self, slot: usize, name: String) {
-        let old = crate::config::mic(slot);
-        let new_name = name.trim().to_string();
+    /// **Rien n'est emmene**, contrairement a `change_output` : une sortie est une
+    /// destination, ses envois doivent la suivre ; une entree est un point de
+    /// depart, et celle qu'on retire n'a rien a transmettre a celle qui la remplace.
+    ///
+    /// Ce qu'il faut faire, en revanche, c'est **couper ce que l'ancienne envoyait**.
+    /// Sans ca, une entree retiree de la table continuerait de l'alimenter depuis
+    /// nulle part : plus de tranche pour la couper, et un son dont on ne trouve plus
+    /// la source.
+    fn change_input(&self, slot: usize, index: i32) {
+        let old = crate::config::input(slot);
+        let new_name = self.input_at(index, 1);
         if old == new_name {
             return;
         }
 
-        let moved = self.sends_towards_mic(slot);
-        for (node, is_source, channel) in &moved {
-            routing::send_to_mic(node, *is_source, *channel, &old, false);
+        if !old.is_empty() {
+            let links = audio::graph_links();
+            let sends = routing::active_sends(&old, true, &links);
+            let channel = self.chosen_channel(&old);
+            for (i, dst) in audio::outputs().into_iter().enumerate() {
+                if sends.output(i) {
+                    routing::send_to_output(&old, true, channel, &dst, false);
+                }
+            }
+            for (i, dst) in audio::mics().into_iter().enumerate() {
+                if sends.mic(i) {
+                    routing::send_to_mic(&old, true, channel, &dst, false);
+                }
+            }
         }
 
-        // Relire ce qui a ete retenu : `set_mic` refuse un nom deja pris.
-        let cfg = crate::config::set_mic(slot, &new_name);
-        let new_dst = cfg.mics[slot].clone();
-        audio::vmic::ensure_all(&cfg.mics);
-
-        for (node, is_source, channel) in &moved {
-            routing::send_to_mic(node, *is_source, *channel, &new_dst, true);
-        }
-        self.refresh_mics();
+        crate::config::set_input(slot, &new_name);
+        self.refresh_inputs();
         self.rebuild();
-    }
-
-    /// Les strips actuellement envoyes vers un micro virtuel : (node.name, micro ?, canal).
-    fn sends_towards_mic(&self, slot: usize) -> Vec<(String, bool, i32)> {
-        let links = audio::graph_links();
-        let strips = &self.models.strips;
-        (0..strips.row_count())
-            .filter_map(|i| strips.row_data(i))
-            .filter(|s| routing::active_sends(&s.node_name, s.is_source, &links).mic(slot))
-            .map(|s| {
-                let channel = self.chosen_channel(&s.node_name);
-                (s.node_name.to_string(), s.is_source, channel)
-            })
-            .collect()
     }
 
     /// Applique les reglages du popup au micro courant — gate ET compresseur.
@@ -519,8 +509,8 @@ impl App {
     /// reellement active : la creer coupe brievement l'audio, autant ne pas le faire
     /// pour rien. Une fois la, les reglages s'appliquent en direct.
     fn apply_gate(self: &Rc<Self>) {
-        let Some(w) = self.gate_win.upgrade() else { return };
-        let node_name = w.get_node_name().to_string();
+        let Some(w) = self.ui.upgrade() else { return };
+        let node_name = w.get_fx_node().to_string();
         if node_name.is_empty() {
             return;
         }
@@ -610,8 +600,8 @@ impl App {
     /// le faire disparaitre, puis rebrancher sur le micro brut. Sans cette reprise,
     /// supprimer un gate rendrait le micro muet partout.
     fn remove_gate(self: &Rc<Self>) {
-        let Some(w) = self.gate_win.upgrade() else { return };
-        let node_name = w.get_node_name().to_string();
+        let Some(w) = self.ui.upgrade() else { return };
+        let node_name = w.get_fx_node().to_string();
         if node_name.is_empty() || !fx::is_created(&node_name) {
             return;
         }
@@ -621,7 +611,7 @@ impl App {
         // Le cache part avec le noeud : sinon le prochain popup afficherait les
         // reglages d'un gate qui n'existe plus.
         self.state.gate_params.borrow_mut().remove(&node_name);
-        let _ = w.hide();
+        w.set_fx_open(false);
 
         let app = self.clone();
         let timer = slint::Timer::default();
@@ -634,5 +624,25 @@ impl App {
             }
         });
         self.timers.gate.borrow_mut().insert(node_name, timer);
+    }
+}
+
+impl App {
+    /// Bascule le lancement avec la session, puis remet les deux affichages sur
+    /// l'etat reellement obtenu.
+    fn toggle_autostart(self: &Rc<Self>) {
+        let voulu = self
+            .tray
+            .upgrade()
+            .map(|t| !t.get_autostart())
+            .unwrap_or(false);
+        crate::autostart::set(voulu);
+        let reel = crate::autostart::is_enabled();
+        if let Some(t) = self.tray.upgrade() {
+            t.set_autostart(reel);
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_autostart(reel);
+        }
     }
 }

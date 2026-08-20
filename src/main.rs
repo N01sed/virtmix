@@ -113,12 +113,10 @@ fn main() -> Result<(), slint::PlatformError> {
     // gates, routage — sera remonte par `App::start`, une fois les fenetres pretes.
     // C'est la seule lecture du fichier ; les ecritures attendent ENREGISTRER.
     profile::init_from_disk();
-    config::init(&audio::devices::outputs(), &audio::devices::default_output());
+    config::init(&audio::hardware(), &profile::routed_sources());
     audio::vmic::ensure_all(&config::mics());
 
     let ui = AppWindow::new()?;
-    let gate_win = GateWindow::new()?;
-    gate_win.hide()?; // cachee tant qu'on n'a pas clique sur "GATE" d'un micro
 
     // L'icone de la zone de notification, façon Voicemeeter : fermer la fenetre
     // range la console au lieu de quitter. C'est elle qui maintient alors la boucle
@@ -129,9 +127,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let tray = TrayIcon::new()?;
     let tray_ok = tray.show().is_ok();
     tray.set_autostart(autostart::is_enabled());
+    ui.set_autostart(autostart::is_enabled());
 
     // Les fenetres restent possedees ici : l'App n'en garde que des Weak.
-    let _app = app::App::start(&ui, &gate_win, &tray, &checks);
+    let _app = app::App::start(&ui, &tray, &checks);
 
     // Le verrou passe a l'ecoute : les invocations suivantes rappelleront la console.
     instance::listen(lock, ui.as_weak());

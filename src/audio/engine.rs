@@ -29,6 +29,14 @@ pub struct PwNode {
     pub description: String,
     pub is_bus: bool,
     pub is_source: bool, // true = micro (Audio/Source) : retour son possible vers le casque
+    /// Nœud de PLOMBERIE : il porte du son, mais ce n'est pas une commande.
+    ///
+    /// Faux tant que PipeWire n'a pas livre les proprietes completes du nœud —
+    /// elles n'arrivent qu'apres la liaison (cf. `watch_volume`), et jamais par le
+    /// registre. Une tranche peut donc apparaitre le temps d'une image avant de
+    /// disparaitre ; c'est sans consequence, et c'est le prix d'une regle exacte
+    /// plutot que d'une regle sur le nom.
+    pub plumbing: bool,
 }
 
 #[derive(Default)]
@@ -111,7 +119,15 @@ impl PwEngine {
     /// cours de route. Les figer a la decouverte laisserait l'ancienne sortie
     /// affichee comme un bus jusqu'au prochain redemarrage.
     pub fn nodes(&self) -> Vec<PwNode> {
-        let mut nodes = self.shared.nodes.lock().unwrap().clone();
+        let mut nodes: Vec<PwNode> = self
+            .shared
+            .nodes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|n| !n.plumbing)
+            .cloned()
+            .collect();
         for n in &mut nodes {
             n.is_bus = is_bus(&n.name);
         }
@@ -213,10 +229,18 @@ fn run(shared: Arc<Shared>, orders: pw::channel::Receiver<Order>) {
                 return;
             }
             let Some(props) = global.props else { return };
-            // Sinks (bus + materiel) et micros (Audio/Source) deviennent des strips.
+            // Sinks (bus + materiel) et micros deviennent des strips.
+            //
+            // `Audio/Source/Virtual` compte autant que `Audio/Source` : c'est la
+            // classe des MICROS VIRTUELS, et donc celle des bus B — ce que l'appli
+            // fabrique elle-meme (cf. `vmic::load_now`). Les ecarter revenait a
+            // promettre une section « VIRTUAL MICS » que rien ne pouvait remplir :
+            // le noeud existait, les applications le voyaient, et la console
+            // n'avait pas de tranche pour lui, donc pas de VU-metre. « Je ne la
+            // vois jamais s'allumer » : elle n'etait pas la.
             let is_source = match props.get("media.class") {
                 Some("Audio/Sink") => false,
-                Some("Audio/Source") => true,
+                Some("Audio/Source" | "Audio/Source/Virtual") => true,
                 _ => return,
             };
             let id = global.id;
@@ -232,6 +256,7 @@ fn run(shared: Arc<Shared>, orders: pw::channel::Receiver<Order>) {
                 description,
                 is_bus: false, // recalcule a la lecture, cf. `nodes()`
                 is_source,
+                plumbing: false, // decide a la liaison, cf. `watch_volume`
             });
 
             // Cellule de niveau + stream de capture : sur le monitor pour un sink,
@@ -301,6 +326,28 @@ fn run(shared: Arc<Shared>, orders: pw::channel::Receiver<Order>) {
     shared.down.store(true, Ordering::Relaxed);
 }
 
+/// Ce nœud est-il de la plomberie ?
+///
+/// Un casque Bluetooth en A2DP (lecture seule) fait quand meme apparaitre un
+/// `bluez_input.<MAC>` en `Audio/Source`. Ce n'est PAS son micro : c'est le nœud
+/// interne qui porte sa SORTIE — `media.name` le dit (« … output »),
+/// `object.register` vaut false, et PipeWire le marque `bluez5.loopback`. Affiche,
+/// il devenait une entree materielle de plus, avec un VU-metre qui ne pouvait rien
+/// montrer : « des inputs detectees mais qui ne joueront jamais de son ».
+///
+/// Le VRAI micro d'un casque n'existe qu'en profil HSP/HFP, et il ne porte pas ce
+/// marqueur — c'est pourquoi la regle porte sur lui et non sur le prefixe du nom,
+/// qui masquerait les deux.
+///
+/// Les proprietes SPA sont des CHAINES — pas des booleens — et leur forme varie
+/// selon qui les ecrit.
+pub(super) fn is_plumbing(flag: Option<&str>) -> bool {
+    matches!(
+        flag.map(str::trim),
+        Some("true" | "True" | "TRUE" | "1" | "yes")
+    )
+}
+
 fn sort_nodes(nodes: &mut [PwNode]) {
     // Ordre : bus (0), sinks materiels (1), micros (2), puis par description.
     let rank = |n: &PwNode| -> u8 {
@@ -328,13 +375,25 @@ fn watch_volume(
     shared: &Arc<Shared>,
 ) -> Option<(pw::node::Node, pw::node::NodeListener)> {
     let node: pw::node::Node = registry.bind(global).ok()?;
-    let shared = shared.clone();
+    let shared_p = shared.clone();
+    let shared_i = shared.clone();
     let listener = node
         .add_listener_local()
         .param(move |_seq, _type, _index, _next, param| {
             let Some(pod) = param else { return };
             let Some(v) = read_volume(pod) else { return };
-            shared.volumes.lock().unwrap().insert(id, v);
+            shared_p.volumes.lock().unwrap().insert(id, v);
+        })
+        // Les proprietes COMPLETES du nœud, que le registre ne porte pas : c'est la
+        // seule fois ou l'appli peut voir `bluez5.loopback` (cf. `PwNode::plumbing`).
+        .info(move |info| {
+            let Some(props) = info.props() else { return };
+            if !is_plumbing(props.get("bluez5.loopback")) {
+                return;
+            }
+            if let Some(n) = shared_i.nodes.lock().unwrap().iter_mut().find(|n| n.id == id) {
+                n.plumbing = true;
+            }
         })
         .register();
     node.subscribe_params(&[spa::param::ParamType::Props]);
@@ -388,6 +447,13 @@ fn meterable(node_name: &str, is_source: bool) -> bool {
     !(is_source && node_name.starts_with("bluez_input"))
 }
 
+/// Le `node.name` du flux de mesure d'un nœud. Ecrit ici, lu par `links` : c'est
+/// par ce nom que le VU se recable sur le canal choisi, et l'inventer deux fois
+/// serait l'inventer differemment un jour.
+pub(crate) fn meter_node_name(node_id: u32) -> String {
+    format!("virtmix.meter.{node_id}")
+}
+
 /// Cree un stream de capture et calcule le peak. Pour un sink on capture son
 /// monitor (`stream.capture.sink`) ; pour un micro (Audio/Source) on capture
 /// directement le noeud.
@@ -402,7 +468,7 @@ fn spawn_meter(
         "media.type" => "Audio",
         "media.category" => "Capture",
         "media.role" => "Music",
-        "node.name" => format!("virtmix.meter.{node_id}"),
+        "node.name" => meter_node_name(node_id),
         "node.description" => format!("VirtMix meter {node_name}"),
     };
     // Un sink n'a pas d'entree capturable directement : on lit son monitor.

@@ -1,0 +1,51 @@
+# Ce que cette CI garantit : que VirtMix compile et que ses tests passent AILLEURS
+# que sur la machine de son auteur. C'est le seul manque qui comptait vraiment pour
+# un projet qu'on installe en le compilant soi-meme.
+#
+# Ce qu'elle ne peut PAS garantir : rien de ce qui touche au son. Les tests couvrent
+# les parsers, les regles de resolution et le format du profil — tout le reste
+# demande un vrai serveur PipeWire, une carte son et des oreilles (cf. la checklist
+# de verification manuelle dans SESSION_NOTES.md).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Les memes paquets que ceux demandes par l'installeur, cote developpement.
+      # `libpipewire-0.3-dev` et `libclang-dev` sont indispensables : le crate
+      # pipewire genere ses liaisons avec bindgen.
+      - name: Prerequis de compilation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libpipewire-0.3-dev libclang-dev \
+            libfontconfig-dev libfreetype-dev libxkbcommon-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Compilation
+        run: cargo build --locked --all-targets
+
+      - name: Tests
+        run: cargo test --locked
+
+      # Le projet est tenu sans avertissement : on le garde ainsi.
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings

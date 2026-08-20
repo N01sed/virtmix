@@ -73,3 +73,53 @@ fn ne_confond_pas_un_noeud_avec_son_monitor() {
 fn absence_detectee_sur_une_liste_vide() {
     assert!(!has_node("", "micro-virtuel"));
 }
+
+// ------------------------------------------------- les entrees proposees en IN 1..3
+
+/// Deux sources : un vrai micro, et le nœud interne d'un casque Bluetooth.
+const SOURCES_IN: &str = r#"
+Source #105
+	Name: alsa_input.usb-Audient
+	Description: Audient iD14 Pro
+	Properties:
+		device.api = "alsa"
+Source #106
+	Name: alsa_output.hdmi.monitor
+	Description: Monitor of HDMI
+Source #421
+	Name: bluez_input.70:8C:F2:63:B0:49
+	Description: winpeas airpods
+	Properties:
+		bluez5.loopback = "true"
+		filter.smart.target = "{\"device.id\":204, \"bluez5.loopback\":false}"
+		media.name = "winpeas airpods output"
+"#;
+
+#[test]
+fn le_menu_des_entrees_ecarte_monitors_et_plomberie() {
+    let v = parse_devices(SOURCES_IN, "Source #", |n| {
+        n.ends_with(".monitor") || n == "micro-virtuel"
+    });
+    let noms: Vec<&str> = v.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(noms, vec!["alsa_input.usb-Audient"]);
+}
+
+#[test]
+fn la_propriete_se_lit_sur_la_ligne_entiere() {
+    // `filter.smart.target` contient lui aussi le texte « bluez5.loopback », avec
+    // la valeur INVERSE : chercher une sous-chaine masquerait n'importe quoi.
+    assert_eq!(prop_value("bluez5.loopback = \"true\"", "bluez5.loopback"), Some("true"));
+    assert_eq!(
+        prop_value("filter.smart.target = \"{\\\"bluez5.loopback\\\":false}\"", "bluez5.loopback"),
+        None
+    );
+}
+
+#[test]
+fn un_marqueur_sur_un_peripherique_ne_deborde_pas_sur_le_suivant() {
+    // Le drapeau se remet a zero a chaque enregistrement : sans ca, tout ce qui
+    // suit un casque Bluetooth disparaitrait du menu.
+    let v = parse_devices(SOURCES_IN, "Source #", |_| false);
+    assert!(v.iter().any(|d| d.name == "alsa_output.hdmi.monitor"));
+    assert!(!v.iter().any(|d| d.name.starts_with("bluez_input")));
+}

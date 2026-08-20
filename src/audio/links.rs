@@ -117,6 +117,66 @@ fn link_mic_channel(node_name: &str, channel: i32, dst_node: &str, on: bool) {
     }
 }
 
+/// Pointe le VU-metre d'un micro sur le canal que la tranche ENVOIE.
+///
+/// Le flux de mesure se connecte au nœud en `AUTOCONNECT` : PipeWire le cable sur
+/// les deux premiers ports, et il y reste. Un micro sur le canal 3 envoyait donc
+/// `capture_AUX2` a sa destination pendant que son VU montrait toujours
+/// `capture_AUX0` — on changeait de canal, le son se coupait, et le seul
+/// indicateur disponible disait le contraire.
+///
+/// Le VU montre desormais ce que la tranche envoie : un seul canal, double sur les
+/// deux entrees du flux, comme partout ailleurs pour une source.
+///
+/// Sans effet tant que le flux n'a pas ses ports — il vient d'etre cree, PipeWire
+/// ne l'a pas encore negocie. Les liens de l'autoconnect restent alors en place et
+/// la reconstruction suivante corrige.
+pub fn meter_channel(node_name: &str, node_id: u32, channel: i32) {
+    let meter = super::engine::meter_node_name(node_id);
+    let dsts = node_ports("-i", &meter);
+    if dsts.is_empty() {
+        return;
+    }
+    let srcs = node_ports("-o", node_name);
+    let Some(src) = srcs.get(channel.max(0) as usize).or_else(|| srcs.first()) else {
+        return;
+    };
+    // Deja au bon endroit : ne rien defaire, sinon chaque reconstruction ferait
+    // clignoter le VU le temps de refaire ses liens.
+    let deja: Vec<String> = dsts.iter().map(|d| format!("{src} -> {d}")).collect();
+    if links_from(src, &meter) == deja.len() && !deja.is_empty() {
+        return;
+    }
+    set_link(node_name, &meter, false);
+    for dst in dsts {
+        set_link(src, &dst, true);
+    }
+}
+
+/// Combien de liens partent de ce PORT vers ce nœud.
+fn links_from(src_port: &str, dst_node: &str) -> usize {
+    count_links(&cmd::capture("pw-link", &["-l"]), src_port, dst_node)
+}
+
+/// Pure : `pw-link -l` liste chaque source suivie de ses destinations indentees
+/// (« |-> »). On compte celles qui appartiennent au nœud demande.
+fn count_links(listing: &str, src_port: &str, dst_node: &str) -> usize {
+    let prefixe = format!("{dst_node}:");
+    let mut dans_le_bloc = false;
+    let mut n = 0;
+    for line in listing.lines() {
+        let t = line.trim();
+        if let Some(dst) = t.strip_prefix("|-> ") {
+            if dans_le_bloc && dst.trim().starts_with(&prefixe) {
+                n += 1;
+            }
+        } else if !line.starts_with(' ') && !line.starts_with('\t') {
+            dans_le_bloc = t == src_port;
+        }
+    }
+    n
+}
+
 /// Relie / detache la sortie d'un filter-chain fx vers une destination. Comme
 /// `link_mic_channel` sans selection de canal : le filter-chain n'a qu'un port de
 /// sortie, le canal ayant deja ete choisi a la capture.
