@@ -19,14 +19,14 @@ use std::rc::Rc;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::audio;
+use crate::config::{Config, Device};
 use crate::fx;
 use crate::{AppWindow, MatrixRow, MicSlot, OutputSlot, Strip, TrayIcon};
 
-/// Valeurs des combos du panneau moteur. `0` = "Auto".
+/// `0` = "Auto".
 const RATE_OPTS: [i32; 6] = [0, 44100, 48000, 88200, 96000, 192000];
 const BUF_OPTS: [i32; 7] = [0, 64, 128, 256, 512, 1024, 2048];
 
-/// Les modeles Slint affiches par les fenetres.
 struct Models {
     strips: Rc<VecModel<Strip>>,
     levels: Rc<VecModel<f32>>,
@@ -41,22 +41,19 @@ struct State {
     col_nodes: RefCell<Vec<String>>,
     /// Canal choisi pour chaque micro, conserve entre deux reconstructions.
     mic_channels: RefCell<HashMap<String, i32>>,
-    /// Sorties proposees par les menus A1..An : traduit l'index choisi en `node.name`.
-    outputs: RefCell<Vec<audio::Device>>,
-    /// Entrees proposees par les menus IN 1..3. Meme role, meme traduction.
-    inputs: RefCell<Vec<audio::Device>>,
-    /// Reglages du gate par micro. Le filter-chain, lui, survit sur disque, et le
+    /// Traduisent l'index choisi dans un menu en `node.name`.
+    outputs: RefCell<Vec<Device>>,
+    inputs: RefCell<Vec<Device>>,
+    /// Reglages des effets par micro. La chaine, elle, survit sur disque, et le
     /// profil conserve ces valeurs d'une session a l'autre.
     gate_params: RefCell<HashMap<String, fx::GateParams>>,
-    /// Reglages du compresseur par micro. Meme chaine, meme cycle de vie.
     comp_params: RefCell<HashMap<String, fx::CompParams>>,
-    /// La largeur de l'ecran a-t-elle ete transmise a la fenetre ? Elle ne se lit
-    /// qu'une fois la fenetre POSEE par le systeme (cf. `fit_screen`), donc pas au
-    /// demarrage : le drapeau evite de la redemander a chaque image ensuite.
+    /// La largeur de l'ecran ne se lit qu'une fois la fenetre POSEE par le systeme
+    /// (cf. `fit_screen`) : le drapeau evite de la redemander a chaque image.
     screen_known: Cell<bool>,
-    /// Le profil a-t-il fini d'etre applique ? Tant que non, ni le temoin de
-    /// modifications ni l'enregistrement ne valent quoi que ce soit : l'ecran ne
-    /// montre pas encore le pupitre qu'on est en train de remonter.
+    /// Tant que le profil n'est pas applique, ni le temoin de modifications ni
+    /// l'enregistrement ne valent quoi que ce soit : l'ecran ne montre pas encore le
+    /// pupitre qu'on est en train de remonter.
     applied: Cell<bool>,
 }
 
@@ -67,23 +64,22 @@ struct Timers {
     meter: slint::Timer,
     /// Etats des strips et de la matrice, 2 fois par seconde.
     sync: slint::Timer,
-    /// Delai unique apres la creation d'un bus, le temps que pw-loopback apparaisse.
+    /// Le temps que `pw-loopback` apparaisse.
     new_bus: slint::Timer,
-    /// Delai unique entre les deux phases de l'application d'un profil.
+    /// Entre les deux phases de l'application d'un profil.
     apply: slint::Timer,
-    /// Comparaison periodique du pupitre affiche avec la config enregistree.
+    /// Le pupitre affiche est-il encore celui du fichier ?
     dirty: slint::Timer,
-    /// Delai unique apres la creation d'un filter-chain. Un par micro : activer un
-    /// 2e gate ne doit pas annuler le cablage en cours du premier.
+    /// Apres la creation d'un filter-chain. Un par micro : activer un 2e gate ne
+    /// doit pas annuler le cablage en cours du premier.
     gate: RefCell<HashMap<String, slint::Timer>>,
 }
 
 pub struct App {
     ui: slint::Weak<AppWindow>,
-    /// L'icone de la zone de notification. Elle survit a la fenetre : tant qu'elle
-    /// est visible, la boucle d'evenements tourne.
+    /// Elle survit a la fenetre : tant qu'elle est visible, la boucle d'evenements
+    /// tourne.
     tray: slint::Weak<TrayIcon>,
-    /// Coeur natif PipeWire (thread dedie : registry live + metering).
     engine: audio::PwEngine,
     models: Models,
     state: State,
@@ -91,8 +87,6 @@ pub struct App {
 }
 
 impl App {
-    /// Cree l'application, remplit les modeles, branche les callbacks, demarre les
-    /// timers.
     pub fn start(
         ui: &AppWindow,
         tray: &TrayIcon,
@@ -120,15 +114,15 @@ impl App {
         ui.set_rate_options(options_model(&RATE_OPTS));
         ui.set_buffer_options(options_model(&BUF_OPTS));
 
-        // Pose une fois pour toutes : installer un paquet en cours de session ne se
-        // voit qu'au prochain demarrage, et c'est assez tot.
+        // Une fois pour toutes : installer un paquet en cours de session ne se voit
+        // qu'au prochain demarrage, et c'est assez tot.
         ui.set_warning(checks.banner().into());
         ui.set_fx_available(checks.fx_available());
         ui.set_bus_available(checks.bus_available());
         ui.set_engine_tunable(checks.engine_tunable());
 
-        // Le pupitre est un fichier : le champ d'export et le selecteur graphique
-        // en font partie, meme quand ce dernier n'existe pas sur cette machine.
+        // Le champ d'export et le selecteur graphique font partie du pupitre, meme
+        // quand ce dernier n'existe pas sur cette machine.
         ui.set_profile_path(persist::default_export_path().into());
         ui.set_file_picker(persist::file_picker().is_some());
         ui.set_app_version(env!("CARGO_PKG_VERSION").into());
@@ -141,13 +135,12 @@ impl App {
         app.rebuild();
         handlers::wire(&app);
         timers::start(&app);
-        // Remonter le pupitre conserve : bus, volumes, gates et cablage. C'est la
-        // derniere etape du demarrage, une fois que tout ce qu'elle touche existe.
+        // Derniere etape du demarrage : tout ce que l'application du profil touche
+        // existe desormais.
         app.apply_profile();
         app
     }
 
-    /// Reflete l'etat de PipeWire dans le panneau moteur (combos + latence).
     fn refresh_settings(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let ri = RATE_OPTS.iter().position(|&v| v == audio::forced_rate());
@@ -158,19 +151,19 @@ impl App {
         ui.set_eff_quantum(audio::effective_quantum());
     }
 
-    /// Relit les peripheriques et refait les menus A1..An. Chemin inconditionnel :
-    /// demarrage, ⟳, et changement de sortie.
+    /// Inconditionnel : demarrage, ⟳, et changement de sortie.
     fn refresh_outputs(&self) {
         self.apply_outputs(audio::devices::outputs());
     }
 
-    /// Meme chose, mais uniquement si la liste a bouge — appele a chaque
-    /// reconstruction.
-    ///
-    /// La comparaison est le garde-fou : sans elle on reecrirait les modeles des
-    /// combos pour rien, et un menu ouvert se refermerait sous le curseur. Quand la
-    /// liste change, en revanche, les refaire est ce que l'utilisateur attend (un
-    /// casque Bluetooth allume en cours de session apparait sans toucher a ⟳).
+    /// Les entrees que la machine propose, le micro virtuel exclu.
+    fn hardware_inputs(&self) -> Vec<Device> {
+        audio::devices::inputs(&self.slots().mic(0))
+    }
+
+    /// Uniquement si la liste a bouge, car appele a chaque reconstruction :
+    /// reecrire les modeles des combos pour rien refermerait un menu ouvert sous le
+    /// curseur.
     pub(super) fn refresh_outputs_if_changed(&self) {
         let devices = audio::devices::outputs();
         let changed = devices != *self.state.outputs.borrow();
@@ -179,15 +172,13 @@ impl App {
         }
     }
 
-    /// Remplit les menus A1..An et pointe chacun sur la sortie configuree.
-    ///
-    /// Tous ont "— none —" en tete (liberer un emplacement fait partie du
-    /// reglage), d'ou des index UI decales de 1. Une sortie configuree mais ABSENTE
-    /// n'est dans aucun menu : elle est signalee "hors ligne" plutot que presentee
-    /// comme un reglage vide — le cas normal d'un casque Bluetooth eteint.
-    fn apply_outputs(&self, devices: Vec<audio::Device>) {
+    /// Tous ont "— none —" en tete, liberer un emplacement faisant partie du
+    /// reglage : d'ou des index UI decales de 1. Une sortie configuree mais ABSENTE
+    /// n'est dans aucun menu et se signale "hors ligne", plutot que de passer pour
+    /// un reglage vide.
+    fn apply_outputs(&self, devices: Vec<Device>) {
         let Some(ui) = self.ui.upgrade() else { return };
-        let cfg = crate::config::current();
+        let cfg = self.slots();
 
         let mut labels = vec![SharedString::from("— none —")];
         labels.extend(devices.iter().map(|d| SharedString::from(&d.description)));
@@ -200,8 +191,7 @@ impl App {
                 let found = devices.iter().position(|d| &d.name == name);
                 OutputSlot {
                     label: format!("A{}", i + 1).into(),
-                    // +1 pour l'entree "aucune", sur laquelle retombe un
-                    // peripherique absent.
+                    // +1 pour l'entree "aucune", ou retombe un peripherique absent.
                     index: found.map_or(0, |j| j as i32 + 1),
                     configured: !name.is_empty(),
                     present: found.is_some(),
@@ -215,17 +205,16 @@ impl App {
         *self.state.outputs.borrow_mut() = devices;
     }
 
-    /// Reflete le micro virtuel dans les strips. Il n'y en a qu'UN et son nom n'est
-    /// pas un reglage : rien ne vient du materiel ici, et rien n'est editable.
+    /// Il n'y en a qu'UN et son nom n'est pas un reglage : rien ne vient du
+    /// materiel ici, et rien n'est editable.
     pub(super) fn refresh_mics(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
-        let cfg = crate::config::current();
+        let cfg = self.slots();
         let slots: Vec<MicSlot> = cfg
             .mics
             .iter()
             .map(|name| MicSlot {
-                // Une seule destination : la lettre suffit, le numero ne
-                // distinguerait rien.
+                // Une seule destination : le numero ne distinguerait rien.
                 label: "B".into(),
                 name: name.clone().into(),
                 configured: !name.is_empty(),
@@ -235,27 +224,22 @@ impl App {
         ui.set_vmic_name(cfg.mics.first().cloned().unwrap_or_default().into());
     }
 
-    /// Relit les entrees presentes et refait les menus IN 1..3.
     pub(super) fn refresh_inputs(&self) {
-        self.apply_inputs(audio::devices::inputs());
+        self.apply_inputs(self.hardware_inputs());
     }
 
-    /// Meme chose, mais uniquement si la liste a bouge — appele a chaque
-    /// reconstruction, pour la meme raison que son pendant `refresh_outputs_if_changed` :
-    /// reecrire les modeles des combos pour rien refermerait un menu ouvert.
+    /// Meme garde-fou que `refresh_outputs_if_changed`.
     pub(super) fn refresh_inputs_if_changed(&self) {
-        let devices = audio::devices::inputs();
+        let devices = self.hardware_inputs();
         if devices != *self.state.inputs.borrow() {
             self.apply_inputs(devices);
         }
     }
 
-    /// Remplit les menus IN 1..3 et pointe chacun sur l'entree configuree. Meme
-    /// convention que les sorties : "— none —" en tete, index UI decales de 1, et
-    /// une entree configuree mais ABSENTE retombe sur 0 en etant signalee hors ligne.
-    fn apply_inputs(&self, devices: Vec<audio::Device>) {
+    /// Meme convention que les sorties.
+    fn apply_inputs(&self, devices: Vec<Device>) {
         let Some(ui) = self.ui.upgrade() else { return };
-        let cfg = crate::config::current();
+        let cfg = self.slots();
 
         let mut labels = vec![SharedString::from("— none —")];
         labels.extend(devices.iter().map(|d| SharedString::from(&d.description)));
@@ -281,16 +265,15 @@ impl App {
         *self.state.inputs.borrow_mut() = devices;
     }
 
-    /// Compte les gates dont le micro n'existe plus. La liste vient de `pactl` et
-    /// non du registry natif, encore vide au premier `rebuild` — tous les gates
-    /// passeraient alors pour orphelins.
+    /// Compte ce que ⚙ propose au menage. La liste des micros vient de `pactl` et
+    /// non du registry natif, encore vide au premier `rebuild` : tous les gates
+    /// passeraient pour orphelins.
     fn refresh_orphans(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let n = fx::orphan_gates(&audio::devices::sources()).len();
         ui.set_orphan_gates(n as i32);
-        // Meme idee, cote profil : les reglages gardes pour un peripherique qui
-        // n'est pas la. Tant que le pupitre n'est pas remonte, la liste des nœuds
-        // presents est incomplete et TOUT passerait pour absent.
+        // Meme idee cote profil. Tant que le pupitre n'est pas remonte, la liste
+        // des nœuds presents est incomplete et TOUT passerait pour absent.
         let n = if self.state.applied.get() {
             self.absent_strips().len()
         } else {
@@ -301,14 +284,12 @@ impl App {
 
     /// Transmet a la fenetre la largeur de l'ecran qui la porte.
     ///
-    /// La fenetre se dimensionne sur sa rangee de tranches (`rack-width`), mais une
-    /// rangee peut etre plus large que le bureau : sans cette borne, brancher une
-    /// carte a huit sorties pousserait ses derniers boutons hors de l'ecran, la ou
-    /// aucun geste ne va les chercher. Au-dela, la rangee DEFILE.
+    /// La fenetre se dimensionne sur sa rangee, qui peut etre plus large que le
+    /// bureau : sans cette borne, une carte a huit sorties pousserait ses derniers
+    /// boutons hors de l'ecran. Au-dela, la rangee DEFILE.
     ///
-    /// Une seule fois : la fenetre native n'existe pas avant que le systeme ne
-    /// l'ait posee — `with_winit_window` ne repond donc rien au demarrage — et un
-    /// bureau ne change pas de taille en cours de session.
+    /// Une seule fois : la fenetre native n'existe pas avant que le systeme ne l'ait
+    /// posee, et un bureau ne change pas de taille en cours de session.
     pub(super) fn fit_screen(self: &Rc<Self>) {
         if self.state.screen_known.get() {
             return;
@@ -317,8 +298,7 @@ impl App {
         use slint::winit_030::WinitWindowAccessor;
         let width = ui.window().with_winit_window(|w| {
             w.current_monitor().map(|m| {
-                // Les moniteurs se mesurent en pixels physiques ; la fenetre, elle,
-                // raisonne en pixels logiques (mise a l'echelle du bureau).
+                // Moniteur en pixels physiques, fenetre en pixels logiques.
                 m.size().width as f32 / w.scale_factor() as f32
             })
         });
@@ -330,25 +310,22 @@ impl App {
 
     /// Range la console dans la zone de notification.
     ///
-    /// L'appli continue de tourner — c'est l'icone du tray qui maintient la boucle
-    /// d'evenements — mais plus rien ne l'anime : les rafraichissements s'arretent
-    /// (cf. `timers`), sans quoi une fenetre invisible continuerait a interroger
-    /// PipeWire deux fois par seconde.
+    /// L'appli continue de tourner — l'icone du tray maintient la boucle — mais plus
+    /// rien ne l'anime : sans quoi une fenetre invisible interrogerait PipeWire deux
+    /// fois par seconde.
     ///
-    /// **La fenetre n'est pas cachee ici** : l'appelant repond `HideWindow` au
-    /// gestionnaire de fenetres, et c'est Slint qui la retire. La cacher en plus
-    /// reviendrait a la detruire au milieu du traitement de son propre evenement
-    /// de fermeture.
+    /// La fenetre n'est PAS cachee ici : l'appelant repond `HideWindow` et c'est
+    /// Slint qui la retire. La cacher en plus reviendrait a la detruire au milieu du
+    /// traitement de son propre evenement de fermeture.
     pub(super) fn hide_to_tray(self: &Rc<Self>) {
-        // Le tiroir FX se referme avec la console : il fait partie de la meme
-        // fenetre, mais le retrouver ouvert au retour n'aurait pas de sens.
+        // Le tiroir FX se referme avec la console : le retrouver ouvert au retour
+        // n'aurait pas de sens.
         if let Some(w) = self.ui.upgrade() {
             w.set_fx_open(false);
         }
         timers::stop(self);
-        // Et les VU-metres eux-memes : arreter les timers ne suffit pas, les flux de
-        // mesure continuent de traiter de l'audio sur le thread temps reel de
-        // PipeWire (cf. `PwEngine::set_metering`).
+        // Arreter les timers ne suffit pas : les flux de mesure continuent de
+        // traiter de l'audio sur le thread temps reel (cf. `set_metering`).
         self.engine.set_metering(false);
     }
 
@@ -357,13 +334,13 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let _ = ui.show();
         self.engine.set_metering(true);
-        // L'affichage a vieilli pendant que la fenetre etait rangee : les
-        // rafraichissements etaient a l'arret, le graphe, lui, a continue.
+        // L'affichage a vieilli : les rafraichissements etaient a l'arret, le
+        // graphe a continue.
         timers::start(self);
         self.rebuild();
     }
 
-    /// Le `node.name` derriere un index de menu (decale de son entree "aucune").
+    /// Decale de l'entree "aucune".
     fn output_at(&self, index: i32, offset: i32) -> String {
         let i = index - offset;
         if i < 0 {
@@ -377,7 +354,7 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// Le `node.name` derriere un index de menu d'ENTREE, meme decalage.
+    /// Meme decalage, cote entrees.
     fn input_at(&self, index: i32, offset: i32) -> String {
         let i = index - offset;
         if i < 0 {
@@ -391,19 +368,18 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// Reglages du gate d'un micro, relus depuis le noeud si on ne les connait pas.
-    /// Le filter-chain survit a l'appli : sans cette relecture, le popup afficherait
-    /// les valeurs par defaut sur un gate pourtant actif.
+    /// Relus depuis le noeud si on ne les connait pas : le filter-chain survit a
+    /// l'appli, et le tiroir afficherait sinon les defauts sur un gate actif.
     fn gate_params_of(&self, node_name: &str) -> fx::GateParams {
         if let Some(p) = self.state.gate_params.borrow().get(node_name) {
             return *p;
         }
-        // En cas d'echec on ne memorise rien : le noeud peut n'etre pas encore pret.
+        // En cas d'echec on ne memorise rien : le noeud peut n'etre pas pret.
         let Some(p) = fx::read_gate(node_name) else {
             return fx::GateParams::default();
         };
-        // Premiere rencontre : on reecrit ses filtres de detection. Un gate cree
-        // avant que l'appli connaisse le piege du plugin reste muet sans ca.
+        // Premiere rencontre : reecrire ses filtres de detection, sans quoi un gate
+        // anterieur au correctif reste muet (cf. `fx::key_bounds`).
         fx::set_key_filters(node_name, &p);
         self.state
             .gate_params
@@ -412,14 +388,13 @@ impl App {
         p
     }
 
-    /// Reglages du compresseur d'un micro, relus depuis le nœud si on ne les
-    /// connait pas — meme raison que pour le gate : la chaine survit a l'appli.
+    /// Meme relecture que pour le gate, meme raison.
     fn comp_params_of(&self, node_name: &str) -> fx::CompParams {
         if let Some(p) = self.state.comp_params.borrow().get(node_name) {
             return *p;
         }
-        // `None` = pas de chaine, ou une chaine d'avant le compresseur. Dans les
-        // deux cas les defauts sont ce qu'il faut proposer, et on ne memorise rien.
+        // `None` = pas de chaine, ou une chaine d'avant le compresseur : les
+        // defauts sont ce qu'il faut proposer, et on ne memorise rien.
         let Some(p) = fx::read_comp(node_name) else {
             return fx::CompParams::default();
         };
@@ -430,7 +405,13 @@ impl App {
         p
     }
 
-    /// Canal memorise pour ce micro (0 par defaut). Sans objet pour un bus.
+    /// Les emplacements courants. Un seul point de lecture de l'etat vivant pour
+    /// toute la couche applicative : les regles, elles, les recoivent en argument.
+    pub(super) fn slots(&self) -> Config {
+        crate::profile::slots()
+    }
+
+    /// Sans objet pour un bus.
     fn chosen_channel(&self, node_name: &str) -> i32 {
         self.state
             .mic_channels
@@ -441,7 +422,7 @@ impl App {
     }
 }
 
-/// Modele d'options d'un combo : la valeur 0 s'affiche "Auto".
+/// La valeur 0 s'affiche "Auto".
 fn options_model(values: &[i32]) -> ModelRc<SharedString> {
     let labels: Vec<SharedString> = values
         .iter()

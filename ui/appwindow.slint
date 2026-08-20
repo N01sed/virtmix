@@ -32,8 +32,8 @@ export component AppWindow inherits Window {
     // d'appeler `set_size`.
     //
     // La formule ne depend QUE du modele — jamais de `root.width` — sans quoi la
-    // fenetre se dimensionnerait sur ce qui se dimensionne sur elle (la boucle de
-    // liaison deja rencontree en phase 3, cf. UI_REDESIGN).
+    // fenetre se dimensionnerait sur ce qui se dimensionne sur elle : une boucle de
+    // liaison.
     //
     //   1px de rembourrage a gauche + a droite, 1px de filet entre deux tranches,
     //   160px par tranche, et 5px d'ecart entre SOURCES et le reste.

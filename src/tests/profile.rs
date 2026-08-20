@@ -1,5 +1,11 @@
 use super::*;
 
+use std::path::PathBuf;
+
+use serde_json::json;
+
+use crate::config::{MAX_MICS, MAX_OUTPUTS};
+
 fn gate() -> GateParams {
     GateParams {
         enabled: true,
@@ -336,24 +342,28 @@ fn oublier_une_tranche_emmene_ses_applications() {
         ],
         ..profile(&[], &[])
     };
-    adopt(p);
+    // Sur le profil lui-même, jamais sur l'état vivant : ces tests tournent en
+    // parallèle et se marchaient dessus par le `static PROFILE`.
+    let mut p = p;
 
     // `sink.jeux` n'est plus là ; `micro` si.
-    assert_eq!(absent_strips(&["micro".to_string()]), vec!["sink.jeux".to_string()]);
-    forget_strips(&["sink.jeux".to_string()]);
+    assert_eq!(
+        p.absent_strips(&["micro".to_string()]),
+        vec!["sink.jeux".to_string()]
+    );
+    p.forget_strips(&["sink.jeux".to_string()]);
 
-    let apres = current();
-    assert_eq!(apres.strips.len(), 1);
-    assert_eq!(apres.strips[0].node, "micro");
-    assert_eq!(apres.apps.len(), 1);
-    assert_eq!(apres.apps[0].app, "Firefox");
+    assert_eq!(p.strips.len(), 1);
+    assert_eq!(p.strips[0].node, "micro");
+    assert_eq!(p.apps.len(), 1);
+    assert_eq!(p.apps[0].app, "Firefox");
 }
 
 #[test]
 fn rien_n_est_hors_ligne_quand_tout_est_la() {
-    adopt(Profile {
+    let p = Profile {
         strips: vec![strip("micro", true)],
         ..profile(&[], &[])
-    });
-    assert!(absent_strips(&["micro".to_string()]).is_empty());
+    };
+    assert!(p.absent_strips(&["micro".to_string()]).is_empty());
 }

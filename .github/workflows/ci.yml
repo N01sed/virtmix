@@ -4,8 +4,7 @@
 #
 # Ce qu'elle ne peut PAS garantir : rien de ce qui touche au son. Les tests couvrent
 # les parsers, les regles de resolution et le format du profil — tout le reste
-# demande un vrai serveur PipeWire, une carte son et des oreilles (cf. la checklist
-# de verification manuelle dans SESSION_NOTES.md).
+# demande un vrai serveur PipeWire, une carte son et des oreilles.
 
 name: CI
 

@@ -2,23 +2,20 @@
 //!
 //! Un bus = un loopback dont le sink (`sink.<slug>`) recoit les applications et
 //! dont le noeud de lecture (`playback.sink.<slug>`) retombe dans la sortie
-//! physique. Il vit dans son propre processus : supprimer le bus, c'est arreter ce
+//! physique. Il vit dans son propre processus : le supprimer, c'est arreter ce
 //! processus, et ses deux noeuds partent avec leurs liens.
 
 use std::collections::HashMap;
 
 use super::cmd;
-use crate::config;
 
-/// Cree un bus a la volee : un loopback dont le sink retombe dans la sortie A1.
-/// Le `node.name` se deduit du libelle demande.
-/// Renvoie `false` si rien n'a ete cree, pour que l'appelant puisse le DIRE.
+/// Le `node.name` se deduit du libelle. `false` = rien n'a ete cree, pour que
+/// l'appelant puisse le DIRE.
 ///
-/// Deux bus du meme nom donneraient deux nœuds portant le meme `node.name` :
-/// PipeWire l'accepte sans rien signaler, mais tout le reste designe les nœuds par
-/// ce nom — le routage, le profil, les colonnes du Bus Mapper. On aurait deux
-/// tranches identiques et aucun moyen de savoir a laquelle on parle.
-pub fn create_bus(display_name: &str) -> bool {
+/// PipeWire accepte deux nœuds du meme `node.name` sans rien signaler, mais tout le
+/// reste les designe par ce nom — routage, profil, colonnes du Bus Mapper : on
+/// aurait deux tranches identiques sans savoir a laquelle on parle.
+pub fn create_bus(display_name: &str, a1: &str) -> bool {
     let name = display_name.trim();
     if name.is_empty() {
         return false;
@@ -27,28 +24,23 @@ pub fn create_bus(display_name: &str) -> bool {
     if node_name == "sink." || super::devices::node_exists(&node_name) {
         return false;
     }
-    create_bus_as(&node_name, name);
+    create_bus_as(&node_name, name, a1);
     true
 }
 
-/// Meme chose, mais sous un `node.name` IMPOSE.
-///
-/// C'est par la que le profil remonte ses bus au demarrage : le nom du noeud y est
-/// conserve tel quel, parce que c'est lui — et non le libelle — que le routage
-/// designe. Deduire le slug du libelle rebranchait tout a cote des le premier
+/// Meme chose sous un `node.name` IMPOSE — le chemin par lequel le profil remonte
+/// ses bus. Deduire le slug du libelle rebranchait tout a cote des le premier
 /// fichier retouche a la main.
-pub fn create_bus_as(node_name: &str, display_name: &str) {
+pub fn create_bus_as(node_name: &str, display_name: &str, a1: &str) {
     let name = display_name.trim();
     if name.is_empty() || node_name.is_empty() {
         return;
     }
     let node_name = node_name.to_string();
-    let a1 = config::a1();
 
-    // La description est ENTRE GUILLEMETS, et c'est la seule chose qui rende un nom
-    // de bus a deux mots possible. Ces proprietes sont un dictionnaire SPA-JSON :
-    // sans guillemets, "Musique de fond" y devient trois cles, `pw-loopback` refuse
-    // de demarrer, et le bouton "+ BUS" ne fait RIEN — sans un mot.
+    // Ces proprietes sont un dictionnaire SPA-JSON : sans guillemets, "Musique de
+    // fond" y devient trois cles, `pw-loopback` refuse de demarrer, et le bouton
+    // "+ BUS" ne fait RIEN, sans un mot.
     let capture_props = format!(
         "media.class=Audio/Sink node.name={node_name} node.description={} audio.position=[FL FR]",
         quote(name)
@@ -70,13 +62,12 @@ pub fn create_bus_as(node_name: &str, display_name: &str) {
     );
 }
 
-/// Les bus que l'appli peut supprimer : `node.name` -> pid du processus.
+/// Les bus que l'appli peut supprimer : `node.name` -> pid.
 ///
-/// **C'est aussi le garde-fou.** Les `sink.*` declares dans la conf de
-/// l'utilisateur sont charges DANS le demon, dont ils prennent le pid. Seuls sont
-/// retenus les sinks portes par un binaire `pw-loopback` : la suppression ne
-/// pouvant tuer que ce que cette fonction renvoie, on ne peut pas arreter le demon
-/// audio par ce chemin.
+/// C'est aussi le garde-fou. Les `sink.*` de la conf de l'utilisateur sont charges
+/// DANS le demon, dont ils prennent le pid ; seuls sont retenus les sinks portes
+/// par un binaire `pw-loopback`. La suppression ne pouvant tuer que ce qui est
+/// renvoye ici, on ne peut pas arreter le demon audio par ce chemin.
 pub fn owned_buses() -> HashMap<String, u32> {
     parse_owned_buses(&cmd::capture("pw-dump", &[]))
 }
@@ -87,7 +78,7 @@ pub fn remove_bus(node_name: &str) {
     cmd::run("kill", &[&pid.to_string()]);
 }
 
-/// Parse `pw-dump` : joint chaque sink a son client, ne garde que les `pw-loopback`.
+/// Joint chaque sink a son client, ne garde que les `pw-loopback`.
 fn parse_owned_buses(json: &str) -> HashMap<String, u32> {
     use serde_json::Value;
 
@@ -100,7 +91,7 @@ fn parse_owned_buses(json: &str) -> HashMap<String, u32> {
     let props = |o: &Value| o.get("info").and_then(|i| i.get("props")).cloned();
     let typed = |o: &Value, t: &str| o.get("type").and_then(Value::as_str) == Some(t);
 
-    // Clients qui sont un processus pw-loopback : id du client -> pid.
+    // id du client -> pid, pour les seuls processus pw-loopback.
     let mut loopbacks: HashMap<u64, u32> = HashMap::new();
     for o in objects {
         if !typed(o, "PipeWire:Interface:Client") {
@@ -117,9 +108,8 @@ fn parse_owned_buses(json: &str) -> HashMap<String, u32> {
         }
     }
 
-    // Le bus, c'est le cote CAPTURE (`Audio/Sink`) : il porte le nom affiche et
-    // recoit les applications. Le cote lecture appartient au meme processus et ne
-    // doit pas apparaitre deux fois.
+    // Le bus est le cote CAPTURE : le cote lecture appartient au meme processus et
+    // ne doit pas apparaitre deux fois.
     let mut buses = HashMap::new();
     for o in objects {
         if !typed(o, "PipeWire:Interface:Node") {
@@ -138,9 +128,8 @@ fn parse_owned_buses(json: &str) -> HashMap<String, u32> {
     buses
 }
 
-/// Entoure une valeur de guillemets pour un dictionnaire SPA-JSON, en neutralisant
-/// ce qui fermerait la chaine trop tot. Le nom vient d'un champ de saisie : il peut
-/// contenir n'importe quoi.
+/// Guillemets SPA-JSON, en neutralisant ce qui fermerait la chaine trop tot : le
+/// nom vient d'un champ de saisie.
 fn quote(valeur: &str) -> String {
     let echappe: String = valeur
         .chars()
@@ -153,7 +142,7 @@ fn quote(valeur: &str) -> String {
     format!("\"{echappe}\"")
 }
 
-/// Transforme un nom lisible en identifiant sur (a-z0-9-).
+/// Un nom lisible en identifiant sur (a-z0-9-).
 pub(crate) fn slugify(s: &str) -> String {
     s.chars()
         .map(|c| {

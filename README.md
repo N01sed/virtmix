@@ -285,10 +285,9 @@ cargo run
 ```
 
 Les tests ne couvrent que du texte et des règles pures ; tout le reste touche au
-vrai graphe audio et se vérifie à la main. `SESSION_NOTES.md` porte les pièges du
-domaine — pourquoi `pw-dump` ment sur le volume, pourquoi les bornes du gate ne sont
-pas des Hz, pourquoi un bus n'appartient pas forcément à l'appli — et la checklist
-de vérification manuelle.
+vrai graphe audio et se vérifie à la main — pourquoi `pw-dump` ment sur le volume,
+pourquoi les bornes du gate ne sont pas des Hz, pourquoi un bus n'appartient pas
+forcément à l'appli.
 
 ## Licence
 

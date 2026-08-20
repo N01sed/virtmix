@@ -1,37 +1,27 @@
-//! Mettre VirtMix a jour depuis ses sources.
+//! Mettre VirtMix a jour depuis ses sources : `git pull` puis l'installeur.
 //!
-//! L'appli s'installe en la compilant : se mettre a jour, c'est donc `git pull`
-//! puis relancer l'installeur. Deux difficultes, et elles decident de tout :
+//! Deux difficultes decident de tout :
 //!
-//! 1. **Le binaire installe ne sait pas d'ou il vient.** `~/.local/bin/virtmix` n'a
-//!    aucun lien avec le depot clone, qui peut etre n'importe ou — ou avoir ete
-//!    efface. L'installeur laisse donc un marqueur (`~/.config/virtmix/source`).
-//! 2. **Compiler prend des minutes et peut echouer.** Le faire en silence derriere
-//!    une fenetre figee serait le pire des choix : la mise a jour s'execute dans un
-//!    TERMINAL, ou l'utilisateur voit la compilation, les erreurs, et le moment ou
-//!    c'est fini.
-//!
-//! La verification, elle, touche au reseau : elle part sur un thread et rend sa
-//! reponse a la boucle d'evenements.
+//! 1. **Le binaire installe ne sait pas d'ou il vient** — le depot clone peut etre
+//!    n'importe ou, ou avoir ete efface. L'installeur laisse donc un marqueur.
+//! 2. **Compiler prend des minutes et peut echouer**, d'ou l'execution dans un
+//!    TERMINAL : l'utilisateur voit la compilation, les erreurs, et la fin.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// Ce que la verification a trouve.
 pub enum Status {
-    /// Rien a faire : on est sur le dernier commit connu du depot distant.
     UpToDate,
-    /// Des commits attendent. Le nombre est ce qui rend le message credible.
+    /// Le nombre est ce qui rend le message credible.
     Available(u32),
-    /// Pas de sources utilisables : installation depuis un paquet, depot efface,
-    /// ou copie sans `.git`. La mise a jour se fera a la main.
+    /// Installation depuis un paquet, depot efface, ou copie sans `.git` : la mise
+    /// a jour se fera a la main.
     NoSource,
-    /// Git a repondu autre chose. Le texte est destine a l'ecran.
+    /// Le texte est destine a l'ecran.
     Failed(String),
 }
 
 impl Status {
-    /// Le message tel qu'il s'affiche dans le panneau.
     pub fn message(&self) -> String {
         match self {
             Status::UpToDate => "up to date".to_string(),
@@ -56,10 +46,8 @@ fn marker() -> Option<PathBuf> {
     Some(dir.join("virtmix").join("source"))
 }
 
-/// Le depot des sources, s'il est utilisable.
-///
 /// Le marqueur d'abord ; a defaut, le depot qui contient l'executable courant —
-/// c'est le cas du developpeur qui lance `target/debug/virtmix` sans avoir installe.
+/// le cas du developpeur qui lance `target/debug/virtmix` sans avoir installe.
 pub fn source_dir() -> Option<PathBuf> {
     let depuis_marqueur = marker()
         .and_then(|m| std::fs::read_to_string(m).ok())
@@ -71,14 +59,13 @@ pub fn source_dir() -> Option<PathBuf> {
     })
 }
 
-/// Un depot git avec les sources de VirtMix — les deux, pour ne pas confondre avec
-/// un depot quelconque qui contiendrait le binaire.
+/// Les deux conditions, pour ne pas confondre avec un depot quelconque qui
+/// contiendrait le binaire.
 fn is_repo(dir: &Path) -> bool {
     dir.join(".git").exists() && dir.join("assets/install.sh").exists()
 }
 
-/// Interroge le depot distant et compte ce qui manque. **Bloquant** (reseau) :
-/// a appeler depuis un thread.
+/// Bloquant (reseau) : a appeler depuis un thread.
 pub fn check() -> Status {
     let Some(dir) = source_dir() else {
         return Status::NoSource;
@@ -86,9 +73,7 @@ pub fn check() -> Status {
     if let Err(e) = git(&dir, &["fetch", "--quiet"]) {
         return Status::Failed(e);
     }
-    // Ce que le distant a et que nous n'avons pas. `@{u}` = la branche suivie ;
-    // son absence est un depot local sans distant, pas une erreur a afficher
-    // comme une panne.
+    // `@{u}` = la branche suivie ; son absence est un depot local sans distant.
     match git(&dir, &["rev-list", "--count", "HEAD..@{u}"]) {
         Ok(n) => match n.trim().parse::<u32>() {
             Ok(0) => Status::UpToDate,
@@ -113,10 +98,8 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Lance la mise a jour dans un terminal. Renvoie le message a afficher.
-///
 /// Volontairement PAS en silence : la compilation dure, elle parle, et elle peut
-/// echouer sur un depot modifie localement. L'utilisateur doit voir ca.
+/// echouer sur un depot modifie localement.
 pub fn apply() -> String {
     let Some(dir) = source_dir() else {
         return Status::NoSource.message();
@@ -131,8 +114,8 @@ pub fn apply() -> String {
     }
 }
 
-/// Le script que le terminal executera. Un fichier plutot qu'une longue ligne de
-/// commande : les terminaux ne s'accordent pas sur la facon de passer des arguments.
+/// Un fichier plutot qu'une longue ligne de commande : les terminaux ne s'accordent
+/// pas sur la facon de passer des arguments.
 fn write_script(dir: &Path) -> std::io::Result<PathBuf> {
     let path = std::env::temp_dir().join("virtmix-maj.sh");
     let corps = format!(
@@ -161,11 +144,9 @@ read _
     Ok(path)
 }
 
-/// Ouvre le premier terminal disponible sur ce script.
-///
 /// `gnome-terminal` a retire `-e` au profit de `--` ; les autres gardent `-e`. On
-/// essaie dans l'ordre, en commencant par l'alternative Debian qui pointe sur le
-/// terminal choisi par l'utilisateur.
+/// commence par l'alternative Debian, qui pointe sur le terminal choisi par
+/// l'utilisateur.
 fn open_terminal(script: &Path) -> Option<String> {
     const TERMINAUX: &[(&str, &str)] = &[
         ("x-terminal-emulator", "-e"),

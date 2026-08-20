@@ -1,11 +1,6 @@
 //! VirtMix — table de mixage virtuelle pour PipeWire, facon Voicemeeter.
 //!
 //! Ce fichier ne fait que demarrer : backend Slint, fenetres, puis `app::App`.
-//! Le reste vit dans `app` (modeles, callbacks, timers), `routing` (d'ou part le
-//! signal d'un strip), `audio` (tout ce qui parle a PipeWire), `fx` (noise gate),
-//! `profile` (la configuration dure : tout le pupitre, dans un fichier),
-//! `config` (sorties et micros choisis) et `preflight` (ce que la machine doit
-//! fournir).
 
 mod app;
 mod audio;
@@ -24,22 +19,18 @@ slint::include_modules!();
 const ICON_RGBA: &[u8] = include_bytes!("../assets/icon-128.rgba");
 const ICON_SIZE: u32 = 128;
 
-/// Les arguments reconnus. Volontairement minuscule : VirtMix se pilote a l'ecran,
-/// la ligne de commande ne sert qu'a dire COMMENT il demarre.
+/// Volontairement minuscule : VirtMix se pilote a l'ecran, la ligne de commande ne
+/// sert qu'a dire COMMENT il demarre.
 enum Args {
-    /// Demarrage normal, fenetre ouverte.
     Normal,
-    /// `--tray` : demarrer range dans la zone de notification (ce que pose le
-    /// lancement automatique).
+    /// Demarrer range dans la zone de notification.
     Tray,
-    /// `--help` / `--version`, ou un argument inconnu : on a deja tout dit sur la
-    /// sortie standard, il n'y a plus qu'a sortir.
+    /// Tout a deja ete dit sur la sortie standard, il n'y a plus qu'a sortir.
     Done,
 }
 
-/// Lit les arguments. Un argument inconnu n'est PAS ignore en silence : le lancer
-/// depuis un `.desktop` mal ecrit donnerait sinon une appli qui demarre en faisant
-/// autre chose que ce qu'on croit.
+/// Un argument inconnu n'est PAS ignore en silence : un `.desktop` mal ecrit
+/// donnerait sinon une appli qui demarre autrement qu'on le croit.
 fn parse_args(args: &[String]) -> Args {
     match args.iter().map(String::as_str).find(|a| a.starts_with('-')) {
         None => Args::Normal,
@@ -83,9 +74,8 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
 
-    // Un seul VirtMix a la fois, et AVANT tout le reste : une seconde invocation ne
-    // doit toucher ni au graphe audio, ni au profil, ni meme ouvrir une fenetre.
-    // Elle se contente de faire revenir la console deja lancee.
+    // AVANT tout le reste : une seconde invocation ne doit toucher ni au graphe, ni
+    // au profil, ni meme ouvrir une fenetre — seulement rappeler la console.
     let Some(lock) = instance::claim() else {
         return Ok(());
     };
@@ -100,30 +90,28 @@ fn main() -> Result<(), slint::PlatformError> {
         .select()?;
 
     // Sans PipeWire ni les outils de base, la fenetre principale serait un panneau
-    // vide et muet qu'on prendrait pour un plantage : on dit ce qui manque et on
-    // s'arrete la.
+    // vide qu'on prendrait pour un plantage.
     let checks = preflight::check();
     if checks.is_fatal() {
         return show_preflight(&checks);
     }
 
-    // La config enregistree est reprise avant toute chose : c'est elle qui porte
-    // les emplacements A/B, et donc les noms dont depend tout le reste
-    // (classification des noeuds, cablage). Le pupitre lui-meme — bus, volumes,
-    // gates, routage — sera remonte par `App::start`, une fois les fenetres pretes.
-    // C'est la seule lecture du fichier ; les ecritures attendent ENREGISTRER.
+    // Avant toute chose : la config porte les emplacements, donc les noms dont
+    // depend tout le reste — classification des noeuds, cablage. Le pupitre lui-meme
+    // sera remonte par `App::start`, une fois les fenetres pretes.
     profile::init_from_disk();
-    config::init(&audio::hardware(), &profile::routed_sources());
-    audio::vmic::ensure_all(&config::mics());
+    profile::resolve_slots(
+        &audio::devices::hardware(config::DEFAULT_MIC),
+        &profile::routed_sources(),
+    );
+    audio::vmic::ensure_all(&profile::slots().mics);
 
     let ui = AppWindow::new()?;
 
-    // L'icone de la zone de notification, façon Voicemeeter : fermer la fenetre
-    // range la console au lieu de quitter. C'est elle qui maintient alors la boucle
-    // d'evenements en vie, et son menu qui porte la vraie sortie.
-    //
-    // Elle doit rester POSSEDEE ici : l'icone disparait du bureau des que la
-    // derniere reference tombe.
+    // Fermer la fenetre range la console au lieu de quitter : c'est cette icone qui
+    // maintient alors la boucle d'evenements, et son menu qui porte la vraie sortie.
+    // Elle doit rester POSSEDEE ici, l'icone disparaissant avec sa derniere
+    // reference.
     let tray = TrayIcon::new()?;
     let tray_ok = tray.show().is_ok();
     tray.set_autostart(autostart::is_enabled());
@@ -132,14 +120,12 @@ fn main() -> Result<(), slint::PlatformError> {
     // Les fenetres restent possedees ici : l'App n'en garde que des Weak.
     let _app = app::App::start(&ui, &tray, &checks);
 
-    // Le verrou passe a l'ecoute : les invocations suivantes rappelleront la console.
+    // Le verrou passe a l'ecoute : les invocations suivantes rappellent la console.
     instance::listen(lock, ui.as_weak());
 
-    // `--tray` (ce que pose le lancement automatique) : demarrer range. Le pupitre
-    // se remonte, sans fenetre qui s'ouvre a chaque ouverture de session.
-    //
-    // Seulement si l'icone a bien ete posee : sans elle, une fenetre cachee serait
-    // une appli qui tourne sans aucun moyen de la rappeler.
+    // Le pupitre se remonte, sans fenetre a chaque ouverture de session. Seulement
+    // si l'icone a bien ete posee : sans elle, une fenetre cachee serait une appli
+    // qui tourne sans aucun moyen de la rappeler.
     if tray_ok && matches!(mode, Args::Tray) {
         return slint::run_event_loop();
     }
@@ -147,7 +133,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.run()
 }
 
-/// Le cas fatal : une fenetre qui nomme ce qui manque. Elle remplace l'appli.
+/// Une fenetre qui nomme ce qui manque, et remplace l'appli.
 fn show_preflight(checks: &preflight::Report) -> Result<(), slint::PlatformError> {
     let w = PreflightWindow::new()?;
     w.set_message(checks.fatal_text().into());

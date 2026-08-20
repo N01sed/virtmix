@@ -69,7 +69,7 @@ export component StripView inherits Rectangle {
         : strip.kind == 4 ? "VIRTUAL MIC"
         : "OUTPUT " + root.output-slots[strip.output-self].label;
 
-    // Le volume en dB. L'echelle wpctl est cubique (gain = v³, cf. SESSION_NOTES),
+    // Le volume en dB. L'echelle wpctl est cubique (gain = v³),
     // d'ou 20·log10(v³) = 60·log10(v) : 100 % = 0 dB, 50 % ≈ -18 dB. Slint n'ayant
     // pas de formatage a decimales fixes, la partie entiere et la decimale sont
     // composees a la main — « -3.5 dB » se lit mieux que « -3.5000001 dB ».

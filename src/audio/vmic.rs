@@ -1,22 +1,18 @@
-//! Les micros virtuels — les "bus B" de Voicemeeter.
+//! Le micro virtuel — la sortie de l'application.
 //!
-//! Des sources que TOUTES les applications voient comme un micro (Discord, OBS) et
-//! dans lesquelles VirtMix pousse ce qu'on lui envoie. Sans B1, la moitie de la
-//! table n'a pas de destination : c'est la seule piece que l'appli fabrique
+//! Une source que TOUTES les applications voient comme un micro, et dans laquelle
+//! VirtMix pousse ce qu'on lui envoie. C'est la seule piece que l'appli fabrique
 //! elle-meme si la machine ne l'a pas.
 //!
-//! Deux gestes quand un micro configure manque : le creer tout de suite
-//! (`pactl load-module`) pour que la session en cours serve, et ecrire une conf
-//! dans `pipewire.conf.d` pour qu'il revienne au prochain demarrage sous le MEME
-//! nom — les applications le memorisent. Si le noeud existe deja, on ne touche a
-//! rien.
+//! Deux gestes quand il manque : le creer tout de suite pour la session en cours,
+//! et ecrire une conf dans `pipewire.conf.d` pour qu'il revienne sous le MEME nom —
+//! les applications le memorisent. S'il existe deja, on ne touche a rien.
 
 use std::path::PathBuf;
 
 use super::cmd;
 
-/// Cree les micros configures qui manquent, et retire les confs laissees pour un
-/// micro qui n'est plus dans la config (renomme, ou vide).
+/// Cree ce qui manque, et retire les confs d'un micro qui n'est plus configure.
 pub fn ensure_all(node_names: &[String]) {
     let actifs: Vec<&str> = node_names
         .iter()
@@ -29,21 +25,16 @@ pub fn ensure_all(node_names: &[String]) {
             load_now(node_name);
         }
     }
-    // Meme quand il n'y a rien a creer : c'est le cas ou une ancienne conf ferait
-    // apparaitre un micro de trop au demarrage suivant.
+    // Meme sans rien a creer : c'est le cas ou une ancienne conf ferait apparaitre
+    // un micro de trop au demarrage suivant.
     purge_stale_confs(&actifs);
     unload_stale_modules(&actifs);
 }
 
-/// Decharge les micros virtuels que l'appli a charges et qui ne sont plus
-/// configures.
-///
-/// Le pendant de `purge_stale_confs`, pour la session EN COURS. Renommer B1
-/// retirait bien la conf — le micro ne revenait plus au demarrage suivant — mais
-/// laissait le noeud vivant jusqu'au prochain redemarrage de PipeWire. Il restait
-/// alors dans la liste des micros de toutes les applications, sous un nom que plus
-/// personne n'alimente : on le choisit dans Discord, on parle, et il ne se passe
-/// rien. C'est exactement le defaut signale.
+/// Le pendant de `purge_stale_confs`, pour la session EN COURS : renommer retirait
+/// bien la conf, mais laissait le noeud vivant jusqu'au prochain redemarrage de
+/// PipeWire. Il restait dans la liste des micros de toutes les applications, sous
+/// un nom que plus personne n'alimente.
 fn unload_stale_modules(node_names: &[&str]) {
     let listing = cmd::capture("pactl", &["list", "short", "modules"]);
     for id in stale_modules(&listing, node_names) {
@@ -51,14 +42,10 @@ fn unload_stale_modules(node_names: &[&str]) {
     }
 }
 
-/// Parmi les modules charges, ceux que l'appli a le droit de decharger. Pure, et
-/// testee — comme `stale_confs`, c'est une regle qui DEFAIT quelque chose chez
-/// l'utilisateur, et elle porte les memes garde-fous :
-///
-/// - le module doit porter NOTRE description : celle-la seule dit « ce micro
-///   virtuel vient de VirtMix ». Un null-sink pose a la main par l'utilisateur, ou
-///   par une autre application, ne nous regarde pas ;
-/// - le nom ne doit pas etre un micro encore configure.
+/// Ceux que l'appli a le droit de decharger. Cette regle DEFAIT quelque chose chez
+/// l'utilisateur, d'ou deux garde-fous : notre description est le seul titre de
+/// propriete (un null-sink pose a la main ne nous regarde pas), et un micro encore
+/// configure n'est jamais touche.
 fn stale_modules(listing: &str, garder: &[&str]) -> Vec<String> {
     listing
         .lines()
@@ -76,19 +63,15 @@ fn stale_modules(listing: &str, garder: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// La valeur d'un argument `cle=valeur` dans la ligne d'arguments d'un module.
-/// Les arguments sont separes par des espaces et les noms de noeud n'en portent
-/// pas (cf. `slugify`).
+/// Les arguments sont separes par des espaces, et un nom de noeud n'en porte pas
+/// (cf. `slugify`).
 fn arg_value<'a>(args: &'a str, cle: &str) -> Option<&'a str> {
     args.split_whitespace()
         .find_map(|a| a.strip_prefix(cle))
 }
 
-/// Retire les confs ecrites par l'appli pour un nom qui n'est plus configure.
-///
-/// Changer `mic` en ecrivait une seconde sans retirer la premiere : les deux micros
-/// revenaient au demarrage suivant. C'est le seul endroit ou l'appli SUPPRIME un
-/// fichier chez l'utilisateur, d'ou les deux garde-fous de `stale_confs`.
+/// Sans quoi renommer laissait la premiere conf en place, et les deux micros
+/// revenaient au demarrage suivant. Garde-fous dans `stale_confs`.
 fn purge_stale_confs(node_names: &[&str]) {
     let Some(dir) = conf_dir() else { return };
     let garder: Vec<String> = node_names.iter().map(|n| conf_filename(n)).collect();
@@ -102,12 +85,11 @@ fn purge_stale_confs(node_names: &[&str]) {
     }
 }
 
-/// Prefixe des confs ecrites par l'appli. `60-` fixe l'ordre de chargement.
+/// `60-` fixe l'ordre de chargement.
 const CONF_PREFIX: &str = "60-virtmix-";
 
-/// Parmi `fichiers`, ceux que l'appli a le droit de supprimer : notre prefixe
-/// uniquement, et jamais la conf d'un micro encore configure. Pure, et testee —
-/// c'est la regle qui decide d'un `remove_file` chez l'utilisateur.
+/// Notre prefixe uniquement, et jamais la conf d'un micro encore configure : c'est
+/// la regle qui decide d'un `remove_file` chez l'utilisateur.
 fn stale_confs<'a>(fichiers: &'a [String], garder: &[String]) -> Vec<&'a str> {
     fichiers
         .iter()
@@ -116,9 +98,8 @@ fn stale_confs<'a>(fichiers: &'a [String], garder: &[String]) -> Vec<&'a str> {
         .collect()
 }
 
-/// Creation immediate, pour la session en cours. `media.class =
-/// Audio/Source/Virtual` est ce qui fait la difference entre un puits de son et un
-/// micro : le noeud recoit sur ses entrees et se presente comme une capture.
+/// Pour la session en cours. `media.class = Audio/Source/Virtual` est ce qui fait
+/// la difference entre un puits de son et un micro.
 fn load_now(node_name: &str) {
     cmd::run(
         "pactl",

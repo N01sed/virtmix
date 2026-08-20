@@ -1,27 +1,25 @@
 //! Applications qui jouent du son et leur bus, via `pactl`.
 //!
-//! L'interface "sink-input" de la couche de compatibilite PulseAudio, celle que
-//! pavucontrol utilise : elle donne le nom lisible de l'application et permet de la
-//! deplacer d'un bus a l'autre, ce que le registry natif ne fait pas aussi bien.
+//! L'interface "sink-input" de la compatibilite PulseAudio, celle de pavucontrol :
+//! elle donne le nom lisible d'une application et permet de la deplacer d'un bus a
+//! l'autre, ce que le registry natif ne fait pas aussi bien.
 
 use std::collections::HashMap;
 
 use super::cmd;
 
-/// Une application qui joue du son (sink-input PulseAudio/PipeWire).
 pub struct AppStream {
     pub index: u32,   // index pulse (pour move-sink-input)
     pub name: String, // nom lisible (application.name / media.name)
     pub sink: String, // node.name du sink ou elle joue actuellement
 }
 
-/// Liste les applications qui font du son + le bus sur lequel chacune joue.
 pub fn list_apps() -> Vec<AppStream> {
     let sinks = parse_sink_map(&cmd::capture("pactl", &["list", "sinks", "short"]));
     parse_sink_inputs(&cmd::capture("pactl", &["list", "sink-inputs"]), &sinks)
 }
 
-/// Parse `pactl list sinks short` : index de sink pulse -> node.name.
+/// Index de sink pulse -> `node.name`.
 fn parse_sink_map(text: &str) -> HashMap<u32, String> {
     let mut map = HashMap::new();
     for line in text.lines() {
@@ -46,7 +44,6 @@ fn is_plumbing(node_name: &str) -> bool {
         .any(|p| node_name.starts_with(p))
 }
 
-/// Un enregistrement "Sink Input #N" en cours de lecture.
 #[derive(Default)]
 struct SinkInput {
     index: Option<u32>,
@@ -57,8 +54,7 @@ struct SinkInput {
 }
 
 impl SinkInput {
-    /// Convertit en `AppStream`, ou `None` si l'enregistrement est a ignorer. Le
-    /// libelle retombe sur `media.name` puis "app <index>" ; le bus vaut "" si
+    /// Le libelle retombe sur `media.name` puis "app <index>" ; le bus vaut "" si
     /// l'index de sink est inconnu (4294967295 = non rattache).
     fn into_app(self, sinks: &HashMap<u32, String>) -> Option<AppStream> {
         let index = self.index?;
@@ -77,7 +73,6 @@ impl SinkInput {
     }
 }
 
-/// Parse `pactl list sink-inputs` : index, sink et proprietes de nommage.
 fn parse_sink_inputs(text: &str, sinks: &HashMap<u32, String>) -> Vec<AppStream> {
     let mut apps = Vec::new();
     let mut cur = SinkInput::default();
@@ -102,7 +97,7 @@ fn parse_sink_inputs(text: &str, sinks: &HashMap<u32, String>) -> Vec<AppStream>
     apps
 }
 
-/// Route une application vers un bus (comme pavucontrol ; WirePlumber le memorise).
+/// WirePlumber memorise le choix.
 pub fn move_app(index: u32, sink_name: &str) {
     cmd::run("pactl", &["move-sink-input", &index.to_string(), sink_name]);
 }

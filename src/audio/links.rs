@@ -5,10 +5,8 @@ use std::collections::HashSet;
 
 use super::cmd;
 
-/// Relie (on) / detache (off) source vers destination, noeud a noeud.
-///
-/// Un nom vide veut dire "sortie non configuree" : il n'y a rien a relier, et
-/// surtout rien a couper. Ce garde-fou dispense tous les appelants de retester.
+/// Un nom vide veut dire "emplacement libre" : rien a relier, et surtout rien a
+/// couper. Ce garde-fou dispense tous les appelants de retester.
 pub fn set_link(src_node: &str, dst_node: &str, on: bool) {
     if src_node.is_empty() || dst_node.is_empty() {
         return;
@@ -20,12 +18,10 @@ pub fn set_link(src_node: &str, dst_node: &str, on: bool) {
     }
 }
 
-/// Envoyer / retirer un bus vers un micro virtuel.
-///
-/// Part de `playback.<bus>` et non du noeud brut : les ports `monitor_*` d'un sink
-/// sont PRE-fader (cf. `routing::StripSource::mic_point`). L'ancien lien, parti du
-/// noeud brut, est coupe dans les DEUX sens du bouton : une session precedente a pu
-/// le laisser, et il enverrait le bus a plein niveau en plus du nouveau.
+/// Part de `playback.<bus>`, les ports monitor d'un sink etant PRE-fader (cf.
+/// `routing::StripSource::mic_point`). L'ancien lien est coupe dans les DEUX sens
+/// du bouton : une session precedente a pu le laisser, et il enverrait le bus a
+/// plein niveau en plus du nouveau.
 pub fn route_bus_to_mic(node_name: &str, dst_node: &str, on: bool) {
     let src = post_fader_node(node_name);
     if src != node_name {
@@ -34,9 +30,8 @@ pub fn route_bus_to_mic(node_name: &str, dst_node: &str, on: bool) {
     set_link(&src, dst_node, on);
 }
 
-/// Le noeud d'un bus qui porte son audio APRES le fader : `playback.<bus>` s'il
-/// existe, le noeud lui-meme sinon — tout ce qui s'affiche comme un bus n'est pas
-/// un loopback (la sortie principale, une sortie materielle). Le monitor, meme
+/// L'audio d'un bus APRES le fader : `playback.<bus>` s'il existe, le noeud sinon —
+/// tout ce qui s'affiche comme un bus n'est pas un loopback. Le monitor, meme
 /// pre-fader, vaut mieux que pas de son.
 fn post_fader_node(node_name: &str) -> String {
     let playback = monitor_src(node_name, false);
@@ -47,13 +42,12 @@ fn post_fader_node(node_name: &str) -> String {
     }
 }
 
-/// Nombre de canaux d'entree d'un micro (12 pour l'iD14 en profil pro, 2 en stereo).
+/// Nombre de canaux d'un micro (12 pour l'iD14 en profil pro, 2 en stereo).
 pub fn source_channel_count(node_name: &str) -> i32 {
     node_ports("-o", node_name).len() as i32
 }
 
-/// Noeud dont la sortie porte l'audio d'un strip vers une sortie physique : le
-/// noeud lui-meme pour un micro, `playback.<bus>` pour un bus.
+/// Le noeud lui-meme pour un micro, `playback.<bus>` pour un bus.
 pub fn monitor_src(node_name: &str, is_source: bool) -> String {
     if is_source {
         node_name.to_string()
@@ -62,13 +56,12 @@ pub fn monitor_src(node_name: &str, is_source: bool) -> String {
     }
 }
 
-/// Ports d'un noeud dans l'ordre. `dir` = "-o" (sorties) ou "-i" (entrees).
+/// `dir` = "-o" (sorties) ou "-i" (entrees).
 pub(crate) fn node_ports(dir: &str, node: &str) -> Vec<String> {
     parse_node_ports(&cmd::capture("pw-link", &[dir]), node)
 }
 
-/// Retient les ports du noeud demande. Le prefixe inclut le `:` pour ne pas
-/// confondre `sink.jeux` et `sink.jeux-2`.
+/// Le prefixe inclut le `:` pour ne pas confondre `sink.jeux` et `sink.jeux-2`.
 fn parse_node_ports(text: &str, node: &str) -> Vec<String> {
     let prefix = format!("{node}:");
     text.lines()
@@ -78,8 +71,7 @@ fn parse_node_ports(text: &str, node: &str) -> Vec<String> {
         .collect()
 }
 
-/// Allume / coupe l'envoi d'un strip vers une sortie. Chaque sortie est
-/// independante. `channel` = canal du micro a envoyer (ignore pour un bus).
+/// `channel` = canal du micro a envoyer, ignore pour un bus.
 pub fn route_to_output(node_name: &str, is_source: bool, channel: i32, dst_node: &str, on: bool) {
     if is_source {
         link_mic_channel(node_name, channel, dst_node, on);
@@ -89,15 +81,14 @@ pub fn route_to_output(node_name: &str, is_source: bool, channel: i32, dst_node:
     }
 }
 
-/// Envoie / retire un canal precis d'un micro vers un micro virtuel, centre (L+R)
-/// comme le retour casque.
+/// Un canal precis d'un micro vers un micro virtuel, centre (L+R).
 pub fn route_mic_to_mic(node_name: &str, channel: i32, dst_node: &str, on: bool) {
     link_mic_channel(node_name, channel, dst_node, on);
 }
 
-/// Extinction = coupe TOUT lien micro <-> destination (nettoie les canaux
-/// residuels). Allumage = prend le port `channel` (repli sur le 1er) et le double
-/// sur toutes les entrees de la destination, pour l'entendre centre.
+/// Extinction = coupe TOUT lien micro <-> destination, ce qui nettoie les canaux
+/// residuels. Allumage = le port `channel` (repli sur le 1er), double sur toutes
+/// les entrees de la destination pour l'entendre centre.
 fn link_mic_channel(node_name: &str, channel: i32, dst_node: &str, on: bool) {
     if !on {
         set_link(node_name, dst_node, false);
@@ -120,17 +111,11 @@ fn link_mic_channel(node_name: &str, channel: i32, dst_node: &str, on: bool) {
 /// Pointe le VU-metre d'un micro sur le canal que la tranche ENVOIE.
 ///
 /// Le flux de mesure se connecte au nœud en `AUTOCONNECT` : PipeWire le cable sur
-/// les deux premiers ports, et il y reste. Un micro sur le canal 3 envoyait donc
-/// `capture_AUX2` a sa destination pendant que son VU montrait toujours
-/// `capture_AUX0` — on changeait de canal, le son se coupait, et le seul
-/// indicateur disponible disait le contraire.
+/// les deux premiers ports et il y reste, si bien qu'un micro sur le canal 3
+/// envoyait `AUX2` pendant que son VU montrait `AUX0`.
 ///
-/// Le VU montre desormais ce que la tranche envoie : un seul canal, double sur les
-/// deux entrees du flux, comme partout ailleurs pour une source.
-///
-/// Sans effet tant que le flux n'a pas ses ports — il vient d'etre cree, PipeWire
-/// ne l'a pas encore negocie. Les liens de l'autoconnect restent alors en place et
-/// la reconstruction suivante corrige.
+/// Sans effet tant que le flux n'a pas ses ports : PipeWire ne les a pas encore
+/// negocies, la reconstruction suivante corrigera.
 pub fn meter_channel(node_name: &str, node_id: u32, channel: i32) {
     let meter = super::engine::meter_node_name(node_id);
     let dsts = node_ports("-i", &meter);
@@ -141,8 +126,8 @@ pub fn meter_channel(node_name: &str, node_id: u32, channel: i32) {
     let Some(src) = srcs.get(channel.max(0) as usize).or_else(|| srcs.first()) else {
         return;
     };
-    // Deja au bon endroit : ne rien defaire, sinon chaque reconstruction ferait
-    // clignoter le VU le temps de refaire ses liens.
+    // Deja au bon endroit : refaire les liens ferait clignoter le VU a chaque
+    // reconstruction.
     let deja: Vec<String> = dsts.iter().map(|d| format!("{src} -> {d}")).collect();
     if links_from(src, &meter) == deja.len() && !deja.is_empty() {
         return;
@@ -153,13 +138,12 @@ pub fn meter_channel(node_name: &str, node_id: u32, channel: i32) {
     }
 }
 
-/// Combien de liens partent de ce PORT vers ce nœud.
 fn links_from(src_port: &str, dst_node: &str) -> usize {
     count_links(&cmd::capture("pw-link", &["-l"]), src_port, dst_node)
 }
 
-/// Pure : `pw-link -l` liste chaque source suivie de ses destinations indentees
-/// (« |-> »). On compte celles qui appartiennent au nœud demande.
+/// `pw-link -l` liste chaque source suivie de ses destinations indentees (« |-> »).
+/// On compte celles qui appartiennent au nœud demande.
 fn count_links(listing: &str, src_port: &str, dst_node: &str) -> usize {
     let prefixe = format!("{dst_node}:");
     let mut dans_le_bloc = false;
@@ -177,9 +161,8 @@ fn count_links(listing: &str, src_port: &str, dst_node: &str) -> usize {
     n
 }
 
-/// Relie / detache la sortie d'un filter-chain fx vers une destination. Comme
-/// `link_mic_channel` sans selection de canal : le filter-chain n'a qu'un port de
-/// sortie, le canal ayant deja ete choisi a la capture.
+/// Comme `link_mic_channel` sans selection de canal : le filter-chain n'a qu'un
+/// port de sortie, le canal ayant ete choisi a la capture.
 pub fn route_fx_mono(fx_node: &str, dst_node: &str, on: bool) {
     if !on {
         set_link(fx_node, dst_node, false);
@@ -194,17 +177,16 @@ pub fn route_fx_mono(fx_node: &str, dst_node: &str, on: bool) {
     }
 }
 
-/// Etat du graphe : les paires (noeud source, noeud destination) reliees. Sert a
-/// allumer les boutons A1..An et B1..Bn. Nos propres streams de metering
-/// (`virtmix.meter.*`) sont ignores.
+/// Les paires (source, destination) reliees, qui allument les boutons A1..An et
+/// B1..Bn. Nos propres flux de mesure sont ignores.
 pub fn graph_links() -> HashSet<(String, String)> {
     parse_graph_links(&cmd::capture("pw-link", &["-l"]))
 }
 
-/// Parse `pw-link -l` : entete de port au niveau 0, puis "|-> dst" pour ses sorties.
+/// Entete de port au niveau 0, puis "|-> dst" pour ses sorties.
 pub(crate) fn parse_graph_links(text: &str) -> HashSet<(String, String)> {
     let mut set = HashSet::new();
-    let mut src: Option<String> = None; // noeud du port courant s'il porte une sortie gauche
+    let mut src: Option<String> = None;
     for line in text.lines() {
         let t = line.trim();
         if let Some(dst_port) = t.strip_prefix("|-> ") {
@@ -216,18 +198,16 @@ pub(crate) fn parse_graph_links(text: &str) -> HashSet<(String, String)> {
         } else if t.starts_with("|<- ") {
             // Entree : sans interet ici.
         } else if !t.is_empty() {
-            // Entete "<node>:<port>" : on ne retient que le noeud source. Le type
-            // et le nombre de ports importent peu — on ne teste que l'appartenance
-            // d'une paire (source, destination) a l'ensemble, les doublons sont
-            // absorbes.
+            // Entete "<node>:<port>" : seul le noeud compte, les doublons de ports
+            // sont absorbes par l'ensemble.
             src = node_of(t);
         }
     }
     set
 }
 
-/// Le noeud d'un identifiant "<node>:<port>". Decoupe sur le DERNIER ':' : un
-/// node.name peut en contenir un, jamais un nom de port.
+/// Decoupe sur le DERNIER ':' : un `node.name` peut en contenir un, jamais un nom
+/// de port.
 fn node_of(port_id: &str) -> Option<String> {
     let (node, _port) = port_id.rsplit_once(':')?;
     (!node.is_empty()).then(|| node.to_string())

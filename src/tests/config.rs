@@ -251,3 +251,74 @@ fn stored_mics(mics: &[&str]) -> Config {
         outputs: Vec::new(),
     }
 }
+
+// ---- affectation d'un emplacement ----
+//
+// La regle du non-doublon n'etait pas testable tant qu'elle ecrivait dans l'etat
+// global : elle l'est depuis qu'elle rend une valeur.
+
+#[test]
+fn affecter_une_sortie_la_pose_dans_son_emplacement() {
+    let c = stored(&["casque"]).with_output(1, "hdmi");
+    assert_eq!(c.outputs, slots(&["casque", "hdmi"]));
+}
+
+#[test]
+fn une_sortie_deja_prise_ailleurs_est_refusee() {
+    // Deux emplacements vers la meme destination : couper l'un couperait l'autre.
+    let c = stored(&["casque"]).with_output(1, "casque");
+    assert_eq!(c.output(1), "");
+    assert_eq!(c.output(0), "casque");
+}
+
+#[test]
+fn liberer_un_emplacement_est_toujours_permis() {
+    let c = stored(&["casque", "hdmi"]).with_output(0, "");
+    assert_eq!(c.outputs, slots(&["", "hdmi"]));
+}
+
+#[test]
+fn reaffecter_le_meme_nom_au_meme_emplacement_ne_le_vide_pas() {
+    // Le doublon se juge sur les AUTRES emplacements, pas sur celui qu'on ecrit.
+    let c = stored(&["casque", "hdmi"]).with_output(0, "casque");
+    assert_eq!(c.output(0), "casque");
+}
+
+#[test]
+fn un_emplacement_hors_bornes_ne_change_rien() {
+    let avant = stored(&["casque"]);
+    assert_eq!(avant.with_output(MAX_OUTPUTS, "hdmi"), avant);
+    assert_eq!(avant.with_input(MAX_INPUTS, "micro-usb"), avant);
+}
+
+#[test]
+fn une_entree_deja_prise_ailleurs_est_refusee() {
+    // Sans ca, deux emplacements donneraient deux tranches pour un seul micro.
+    let c = stored_inputs(&["micro-usb"]).with_input(1, "micro-usb");
+    assert_eq!(c.input(1), "");
+    assert_eq!(c.input(0), "micro-usb");
+}
+
+// ---- ce qu'est un bus ----
+
+#[test]
+fn un_sink_cree_par_l_appli_est_un_bus() {
+    assert!(stored(&["casque"]).is_bus("sink.musique"));
+}
+
+#[test]
+fn la_sortie_principale_se_pilote_comme_un_bus() {
+    // Elle a son propre fader, et c'est a ce titre qu'elle est une colonne du
+    // Bus Mapper — sans etre pour autant une tranche a envois (cf. `shows_in_rack`).
+    let c = stored(&["casque", "hdmi"]);
+    assert!(c.is_bus("casque"));
+    assert!(!c.is_bus("hdmi"));
+}
+
+#[test]
+fn sans_sortie_principale_aucun_peripherique_n_est_un_bus() {
+    // A1 vide ne doit pas faire passer un nom vide pour la sortie principale.
+    let c = stored(&[]);
+    assert!(!c.is_bus("casque"));
+    assert!(!c.is_bus(""));
+}
