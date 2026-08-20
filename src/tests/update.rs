@@ -49,9 +49,24 @@ fn le_script_de_mise_a_jour_enchaine_pull_puis_installation() {
     let texte = std::fs::read_to_string(&script).unwrap();
 
     assert!(texte.contains("git pull --ff-only"), "{texte}");
-    // `--skip-deps` : les prerequis ont deja ete traites a l'installation, et `-y`
-    // evite une question dans un terminal que l'utilisateur regarde compiler.
-    assert!(texte.contains("./assets/install.sh --skip-deps -y"), "{texte}");
+    // La version installee part, et le cache de compilation avec : sans ca, cargo
+    // reutilise des artefacts lies aux ANCIENNES bibliotheques du systeme.
+    assert!(texte.contains("rm -f \"$HOME/.local/bin/virtmix\""), "{texte}");
+    assert!(texte.contains("cargo clean"), "{texte}");
+    // Plus de `--skip-deps` : le terminal est justement la pour que l'installeur
+    // nomme un paquet manquant et propose de l'installer.
+    assert!(texte.contains("./assets/install.sh -y"), "{texte}");
+    assert!(!texte.contains("--skip-deps"), "{texte}");
+    // L'ORDRE compte : on ne nettoie qu'apres un pull reussi, sinon un depot
+    // modifie localement laisserait l'utilisateur sans binaire ET sans mise a jour.
+    assert!(
+        texte.find("git pull").unwrap() < texte.find("cargo clean").unwrap(),
+        "{texte}"
+    );
+    assert!(
+        texte.find("cargo clean").unwrap() < texte.find("install.sh").unwrap(),
+        "{texte}"
+    );
     // `set -e` : si le pull echoue (depot modifie localement), on n'installe pas
     // par-dessus en faisant croire que tout s'est bien passe.
     assert!(texte.contains("set -e"), "{texte}");

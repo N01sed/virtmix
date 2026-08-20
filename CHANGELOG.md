@@ -1,5 +1,17 @@
 # Journal des versions
 
+## 1.2.2
+
+- **La mise à jour recompile de zéro.** Elle retirait l'ancienne version et
+  reconstruisait par-dessus le cache de `cargo` : les artefacts restaient liés aux
+  bibliothèques du système telles qu'elles étaient à la compilation précédente. Si
+  fontconfig ou PipeWire avaient changé entre-temps, l'édition de liens échouait — ou
+  pire, le binaire obtenu ne démarrait pas. Le binaire installé et le cache sont
+  désormais retirés avant reconstruction.
+- **La mise à jour vérifie les prérequis.** Elle les sautait, si bien qu'une dépendance
+  ajoutée depuis la dernière installation se manifestait par un échec au fond de `cargo`
+  qui ne nommait aucun paquet. Le terminal est justement là pour poser la question.
+
 ## 1.2.1
 
 - **Le VU-mètre suit le canal choisi.** Le flux de mesure se connectait au nœud en

@@ -208,15 +208,29 @@ besoin() { # besoin <description> <paquet-debian> <paquet-fedora> <obligatoire|f
   return 0
 }
 
-# Le plugin du noise gate n'est pas une commande : on le cherche la ou LADSPA
-# range ses greffons, exactement comme `fx::plugin_path` cote Rust.
-gate_present() {
-  local d chemins="${LADSPA_PATH:-}"
-  for d in ${chemins//:/ } /usr/lib/ladspa /usr/lib64/ladspa \
-           /usr/lib/x86_64-linux-gnu/ladspa /usr/local/lib/ladspa; do
-    [[ -e "$d/gate_1410.so" ]] && return 0
+# Un plugin LADSPA n'est pas une commande : on le cherche la ou LADSPA range ses
+# greffons — les MEMES repertoires, dans le MEME ordre, que `fx::LADSPA_DIRS` cote
+# Rust. Les deux listes doivent rester identiques, sinon l'installeur declare
+# absent un plugin que l'appli trouve, ou l'inverse.
+plugin_present() {
+  local d
+  for d in ${2//:/ } /usr/lib/ladspa /usr/lib/x86_64-linux-gnu/ladspa \
+           /usr/lib/aarch64-linux-gnu/ladspa /usr/lib64/ladspa /usr/local/lib/ladspa; do
+    [[ -e "$d/$1" ]] && return 0
   done
   return 1
+}
+
+# Les DEUX plugins comptent, pas seulement le gate. `fx::create_conf` refuse
+# d'ecrire la chaine si l'un des deux manque — le service refuserait de la charger
+# — donc un poste qui n'aurait que le gate obtient un bouton FX mort, et non un
+# gate sans compresseur.
+plugins_presents() {
+  local f chemins="${LADSPA_PATH:-}"
+  for f in gate_1410.so sc4m_1916.so; do
+    plugin_present "$f" "$chemins" || return 1
+  done
+  return 0
 }
 
 # bindgen (dependance de pipewire-sys) charge libclang a la compilation. Absente,
@@ -242,7 +256,7 @@ verifier_prerequis() {
   command -v pactl     >/dev/null 2>&1 || besoin "pactl (liste des applications)" pulseaudio-utils    pulseaudio-utils    obligatoire
   # Les quatre outils pw-* viennent du meme paquet : un seul test suffit.
   command -v pw-link   >/dev/null 2>&1 || besoin "pw-link, pw-cli, pw-loopback, pw-metadata" pipewire-bin pipewire-utils obligatoire
-  gate_present                         || besoin "les plugins des effets micro (gate + compresseur)" swh-plugins swh-plugins facultatif
+  plugins_presents                     || besoin "les plugins des effets micro (gate + compresseur)" swh-plugins swh-plugins facultatif
 
   # --- ce qu'il faut pour la COMPILER ---
   command -v cargo     >/dev/null 2>&1 || besoin "cargo (compilateur Rust)"       cargo               cargo               obligatoire

@@ -116,6 +116,19 @@ pub fn apply() -> String {
 
 /// Un fichier plutot qu'une longue ligne de commande : les terminaux ne s'accordent
 /// pas sur la facon de passer des arguments.
+///
+/// **La version installee est retiree et tout est recompile de zero.** Une mise a
+/// jour qui se contentait de reconstruire par-dessus le cache heritait des
+/// artefacts lies aux ANCIENNES bibliotheques du systeme : si fontconfig ou
+/// PipeWire ont ete mis a jour entre-temps, cargo reutilise ce qui a ete compile
+/// contre l'ancienne version, et le binaire obtenu peut echouer a l'edition de
+/// liens ou au lancement. `cargo clean` coute quelques minutes de compilation ;
+/// une panne que personne ne sait diagnostiquer coute bien plus.
+///
+/// Les prerequis sont verifies, contrairement a avant : le terminal est justement
+/// la pour que l'installeur puisse nommer le paquet manquant et proposer de
+/// l'installer. Sans ca, une dependance nouvelle se manifeste par un echec au fond
+/// de cargo qui ne nomme rien.
 fn write_script(dir: &Path) -> std::io::Result<PathBuf> {
     let path = std::env::temp_dir().join("virtmix-maj.sh");
     let corps = format!(
@@ -126,7 +139,11 @@ echo "== VirtMix update =="
 echo
 git pull --ff-only
 echo
-./assets/install.sh --skip-deps -y
+echo "-- Retrait de la version installee et des artefacts de compilation --"
+rm -f "$HOME/.local/bin/virtmix"
+cargo clean
+echo
+./assets/install.sh -y
 echo
 echo "Done. Close VirtMix (tray icon > Close VirtMix), then start it again."
 echo

@@ -135,9 +135,17 @@ et donne les commandes pour les effacer aussi.
 ### Mettre à jour
 
 Le pied du panneau **⚙** porte la version et un bouton **VÉRIFIER LES MISES À JOUR**.
-S'il y en a, **METTRE À JOUR** ouvre un terminal qui fait `git pull` puis relance
-l'installeur — dans un terminal, parce que compiler prend des minutes, parle, et peut
-échouer (sur un dépôt modifié localement, par exemple). Relance VirtMix ensuite.
+S'il y en a, **METTRE À JOUR** ouvre un terminal qui fait `git pull`, **retire la
+version installée, vide le cache de compilation**, puis relance l'installeur. Dans un
+terminal, parce que compiler prend des minutes, parle, et peut échouer (sur un dépôt
+modifié localement, par exemple). Relance VirtMix ensuite.
+
+La reconstruction est **complète et non incrémentale**, à dessein : si une bibliothèque
+du système a changé entre-temps — fontconfig, PipeWire —, réutiliser ce qui a été compilé
+contre l'ancienne version donne au mieux une édition de liens qui échoue, au pire un
+binaire qui ne démarre pas. Quelques minutes de compilation valent mieux qu'une panne que
+personne ne sait diagnostiquer. Les prérequis sont vérifiés au passage : une dépendance
+nouvelle est nommée, avec la commande qui l'installe.
 
 L'installeur note le dépôt d'où tu as compilé dans `~/.config/virtmix/source` : sans
 ça, le binaire installé n'aurait aucun moyen de retrouver ses sources.
