@@ -39,7 +39,7 @@ fn stored(outputs: &[&str]) -> Config {
     Config {
         mics: vec![DEFAULT_MIC.into()],
         inputs: Vec::new(),
-        outputs: outputs.iter().map(|s| s.to_string()).collect(),
+        outputs: outputs.iter().map(ToString::to_string).collect(),
     }
 }
 
@@ -47,28 +47,28 @@ fn stored(outputs: &[&str]) -> Config {
 fn stored_inputs(inputs: &[&str]) -> Config {
     Config {
         mics: vec![DEFAULT_MIC.into()],
-        inputs: inputs.iter().map(|s| s.to_string()).collect(),
+        inputs: inputs.iter().map(ToString::to_string).collect(),
         outputs: Vec::new(),
     }
 }
 
 /// Les emplacements d'entree attendus, completes a MAX_INPUTS pour comparer.
 fn in_slots(inputs: &[&str]) -> Vec<String> {
-    let mut v: Vec<String> = inputs.iter().map(|s| s.to_string()).collect();
+    let mut v: Vec<String> = inputs.iter().map(ToString::to_string).collect();
     pad(&mut v, MAX_INPUTS);
     v
 }
 
 /// Les emplacements de sortie attendus, completes a MAX_OUTPUTS pour comparer.
 fn slots(outputs: &[&str]) -> Vec<String> {
-    let mut v: Vec<String> = outputs.iter().map(|s| s.to_string()).collect();
+    let mut v: Vec<String> = outputs.iter().map(ToString::to_string).collect();
     pad(&mut v, MAX_OUTPUTS);
     v
 }
 
 /// Les emplacements de micro attendus, completes a MAX_MICS pour comparer.
 fn mic_slots(mics: &[&str]) -> Vec<String> {
-    let mut v: Vec<String> = mics.iter().map(|s| s.to_string()).collect();
+    let mut v: Vec<String> = mics.iter().map(ToString::to_string).collect();
     pad(&mut v, MAX_MICS);
     v
 }
@@ -246,7 +246,7 @@ fn sans_entree_du_tout_on_ne_panique_pas() {
 
 fn stored_mics(mics: &[&str]) -> Config {
     Config {
-        mics: mics.iter().map(|s| s.to_string()).collect(),
+        mics: mics.iter().map(ToString::to_string).collect(),
         inputs: Vec::new(),
         outputs: Vec::new(),
     }

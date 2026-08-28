@@ -2,7 +2,7 @@ use super::*;
 
 /// Tout est la sauf ce qui est cite.
 fn sauf(absents: &[&str]) -> Report {
-    let absents: Vec<String> = absents.iter().map(|s| s.to_string()).collect();
+    let absents: Vec<String> = absents.iter().map(ToString::to_string).collect();
     Report::of(|what| !absents.iter().any(|a| a == what))
 }
 

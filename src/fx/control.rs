@@ -144,7 +144,7 @@ fn parse_ports(text: &str, plugin: &str) -> Vec<(String, f32)> {
     for line in text.lines() {
         let t = line.trim();
         if let Some(rest) = t.strip_prefix(&prefixe) {
-            port = rest.strip_suffix('"').map(|s| s.to_string());
+            port = rest.strip_suffix('"').map(ToString::to_string);
         } else if t.starts_with("String \"") {
             // Un port d'un AUTRE plugin de la chaine : sa valeur suit, il ne faut
             // surtout pas l'attribuer au port precedent.

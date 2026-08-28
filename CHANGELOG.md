@@ -1,5 +1,27 @@
 # Journal des versions
 
+## 1.2.3
+
+Aucun changement de comportement pour l'utilisateur — nettoyage remonté par l'analyse
+SonarQube et durcissement de la CI.
+
+- **Les actions de la CI sont épinglées par empreinte de commit**, et non plus par une
+  étiquette mutable (`@stable`, `@v2`) que qui prend la main sur le dépôt d'origine peut
+  rediriger vers autre chose, sans qu'une seule ligne change ici. Contrepartie à
+  connaître : `dtolnay/rust-toolchain@stable` fige aussi la version de Rust installée
+  par la CI — il faudra Dependabot ou Renovate pour la remonter, sinon elle vieillira
+  en silence.
+- **Quinze fermetures qui ne faisaient qu'appeler une méthode disparaissent**
+  (`|s| s.to_string()` devient `ToString::to_string`), remontées par SonarCloud sous la
+  règle rust:S1612 — un lint que `clippy` n'active pas par défaut.
+- **Deux fonctions repassent sous le seuil de complexité cognitive** en nommant ce que
+  des fermetures imbriquées portaient à bout de bras : la boucle d'événements PipeWire
+  gagne un type `Watcher`, et l'application du câblage se scinde en une fonction par
+  responsabilité (niveaux, envois). Aucun changement de comportement : 180 tests au
+  vert, clippy propre avec `-D warnings`.
+- Le dossier `.claude` (outils locaux, pas du code du projet) est désormais ignoré par
+  git.
+
 ## 1.2.2
 
 - **La mise à jour recompile de zéro.** Elle retirait l'ancienne version et

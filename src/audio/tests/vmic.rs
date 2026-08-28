@@ -1,7 +1,7 @@
 use super::*;
 
 fn fichiers(v: &[&str]) -> Vec<String> {
-    v.iter().map(|s| s.to_string()).collect()
+    v.iter().map(ToString::to_string).collect()
 }
 
 #[test]

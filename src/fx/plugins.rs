@@ -22,7 +22,7 @@ const LADSPA_DIRS: &[&str] = &[
 /// `None` n'est pas une erreur : c'est un effet indisponible, que `preflight`
 /// signale et que l'UI grise.
 pub fn plugin_path_of(file: &str) -> Option<PathBuf> {
-    first_existing(&search_dirs(), file, |p| p.exists())
+    first_existing(&search_dirs(), file, Path::exists)
 }
 
 /// Le plugin du gate — la question de reference de `preflight`, les deux effets

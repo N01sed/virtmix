@@ -7,7 +7,7 @@ const MIC: &str = "alsa_input.usb-Audient_Audient_iD14-00.pro-input-0";
 fn candidates() -> Vec<String> {
     ["micro-virtuel", "iD14_Stereo", "alsa_output.platform-snd_aloop.0.analog-stereo"]
         .iter()
-        .map(|s| s.to_string())
+        .map(ToString::to_string)
         .collect()
 }
 

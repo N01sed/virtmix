@@ -5,7 +5,7 @@
 //! redemarrage de service.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -144,7 +144,6 @@ impl App {
             .iter()
             .map(|n| (n.name.clone(), n.id))
             .collect();
-        let (outputs, mics) = (&slots.outputs, &slots.mics);
         let links = audio::graph_links();
 
         for s in &p.strips {
@@ -152,15 +151,7 @@ impl App {
             // simplement rien a lui appliquer aujourd'hui.
             let Some(&id) = ids.get(&s.node) else { continue };
 
-            // `None` = Props pas encore livrees : on ecrit, plutot que de conclure
-            // que la valeur est deja bonne.
-            let (volume, muted) = self.engine.volume(id).unwrap_or((-1.0, !s.muted));
-            if (volume - s.volume).abs() > 0.005 {
-                audio::set_volume(id, s.volume);
-            }
-            if muted != s.muted {
-                audio::set_mute(id, s.muted);
-            }
+            self.apply_levels(id, s);
 
             if s.is_source {
                 self.state
@@ -170,25 +161,49 @@ impl App {
                 self.apply_gate_of(s);
             }
 
-            // Les envois ETEINTS comptent autant que les autres : un bus cree avec
-            // `target.object = A1` s'y rebranche tout seul, et sans coupure explicite
-            // un profil qui n'en veut pas ne serait pas respecte.
-            let actuel = routing::active_sends(&s.node, s.is_source, &links, &slots);
-            for (i, dst) in outputs.iter().enumerate() {
-                let on = s.outputs.get(i).copied().unwrap_or(false);
-                if on != actuel.output(i) {
-                    routing::send_to_output(&s.node, s.is_source, s.channel, dst, on);
-                }
-            }
-            for (i, dst) in mics.iter().enumerate() {
-                let on = s.mics.get(i).copied().unwrap_or(false);
-                if on != actuel.mic(i) {
-                    routing::send_to_mic(&s.node, s.is_source, s.channel, dst, on);
-                }
-            }
+            self.apply_sends(s, &links, &slots);
         }
 
         self.apply_app_routes(&p.apps);
+    }
+
+    /// Volume et mute d'une tranche, ecrits seulement s'ils different.
+    fn apply_levels(&self, id: u32, s: &profile::Strip) {
+        // `None` = Props pas encore livrees : on ecrit, plutot que de conclure
+        // que la valeur est deja bonne.
+        let (volume, muted) = self.engine.volume(id).unwrap_or((-1.0, !s.muted));
+        if (volume - s.volume).abs() > 0.005 {
+            audio::set_volume(id, s.volume);
+        }
+        if muted != s.muted {
+            audio::set_mute(id, s.muted);
+        }
+    }
+
+    /// Envois d'une tranche vers les sorties et les micros.
+    ///
+    /// Les envois ETEINTS comptent autant que les autres : un bus cree avec
+    /// `target.object = A1` s'y rebranche tout seul, et sans coupure explicite
+    /// un profil qui n'en veut pas ne serait pas respecte.
+    fn apply_sends(
+        &self,
+        s: &profile::Strip,
+        links: &HashSet<(String, String)>,
+        slots: &config::Config,
+    ) {
+        let actuel = routing::active_sends(&s.node, s.is_source, links, slots);
+        for (i, dst) in slots.outputs.iter().enumerate() {
+            let on = s.outputs.get(i).copied().unwrap_or(false);
+            if on != actuel.output(i) {
+                routing::send_to_output(&s.node, s.is_source, s.channel, dst, on);
+            }
+        }
+        for (i, dst) in slots.mics.iter().enumerate() {
+            let on = s.mics.get(i).copied().unwrap_or(false);
+            if on != actuel.mic(i) {
+                routing::send_to_mic(&s.node, s.is_source, s.channel, dst, on);
+            }
+        }
     }
 
     /// Reglages des effets d'un micro, et RECABLAGE de sa capture.

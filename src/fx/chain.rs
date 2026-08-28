@@ -185,7 +185,7 @@ fn gate_confs() -> Vec<(PathBuf, String)> {
         .map(|e| e.path())
         .filter(|p| {
             p.file_name()
-                .and_then(|n| n.to_str())
+                .and_then(std::ffi::OsStr::to_str)
                 .is_some_and(|n| n.starts_with("virtmix-gate-") && n.ends_with(".conf"))
         })
         .filter_map(|p| {

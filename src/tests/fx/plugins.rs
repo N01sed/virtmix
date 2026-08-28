@@ -2,7 +2,7 @@ use super::*;
 
 /// Un faux disque : seuls les chemins listes existent.
 fn disque<'a>(presents: &'a [&'a str]) -> impl Fn(&Path) -> bool + 'a {
-    let presents: Vec<String> = presents.iter().map(|s| s.to_string()).collect();
+    let presents: Vec<String> = presents.iter().map(ToString::to_string).collect();
     move |p: &Path| presents.iter().any(|q| Path::new(q) == p)
 }
 

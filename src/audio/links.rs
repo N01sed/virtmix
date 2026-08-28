@@ -65,9 +65,9 @@ pub(crate) fn node_ports(dir: &str, node: &str) -> Vec<String> {
 fn parse_node_ports(text: &str, node: &str) -> Vec<String> {
     let prefix = format!("{node}:");
     text.lines()
-        .map(|l| l.trim())
+        .map(str::trim)
         .filter(|l| l.starts_with(&prefix))
-        .map(|l| l.to_string())
+        .map(ToString::to_string)
         .collect()
 }
 

@@ -9,10 +9,122 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use pipewire as pw;
+use pw::spa;
 
 use super::meter::{meterable, spawn_meter};
 use super::volume::watch_volume;
 use super::{Order, PwNode, Shared};
+
+type Meter = (pw::stream::Stream, pw::stream::StreamListener<Arc<AtomicU32>>);
+/// Proxys de noeud + leurs listeners, gardes en vie pour que l'abonnement aux
+/// Props reste actif (les lacher couperait les notifications de volume).
+type Watch = (pw::node::Node, pw::node::NodeListener);
+
+/// Ce dont l'apparition et la disparition d'un noeud ont besoin.
+///
+/// Les six champs voyageaient deja ensemble : c'etaient les clones que les deux
+/// fermetures du registre capturaient un a un. Les reunir sort leur corps de
+/// `run`, qui n'a plus qu'a monter la boucle.
+struct Watcher {
+    core: Rc<pw::core::Core>,
+    registry: Rc<pw::registry::Registry>,
+    shared: Arc<Shared>,
+    meters: Rc<RefCell<HashMap<u32, Meter>>>,
+    watches: Rc<RefCell<HashMap<u32, Watch>>>,
+    /// Les mesures tournent-elles ? Partage avec l'apparition des noeuds : un
+    /// peripherique branche pendant que la console est rangee ne doit pas repartir
+    /// un flux actif dans son dos.
+    metering: Rc<Cell<bool>>,
+}
+
+impl Watcher {
+    /// Apparition d'un objet global.
+    fn added(&self, global: &pw::registry::GlobalObject<&spa::utils::dict::DictRef>) {
+        if global.type_ != pw::types::ObjectType::Node {
+            return;
+        }
+        let Some(props) = global.props else { return };
+        // `Audio/Source/Virtual` compte autant que `Audio/Source` : c'est la
+        // classe des micros virtuels, donc celle de ce que l'appli fabrique
+        // elle-meme. Les ecarter promettait une section « VIRTUAL MICS » que
+        // rien ne pouvait remplir.
+        let is_source = match props.get("media.class") {
+            Some("Audio/Sink") => false,
+            Some("Audio/Source" | "Audio/Source/Virtual") => true,
+            _ => return,
+        };
+        let id = global.id;
+        let name = props.get("node.name").unwrap_or("").to_string();
+        let description = props.get("node.description").unwrap_or(&name).to_string();
+
+        self.shared.nodes.lock().unwrap().push(PwNode {
+            id,
+            name: name.clone(),
+            description,
+            is_bus: false,   // recalcule a la lecture, cf. `nodes()`
+            is_source,
+            plumbing: false, // decide a la liaison, cf. `watch_volume`
+        });
+
+        // La cellule est creee dans tous les cas — l'affichage attend une
+        // entree par noeud ; seul le stream peut manquer, cf. `meterable`.
+        let cell = Arc::new(AtomicU32::new(0));
+        self.shared.levels.lock().unwrap().insert(id, cell.clone());
+        self.spawn_meter_of(id, &name, is_source, cell);
+
+        // Abonnement au volume/mute du noeud.
+        if let Some(w) = watch_volume(&self.registry, global, id, &self.shared) {
+            self.watches.borrow_mut().insert(id, w);
+        }
+    }
+
+    fn spawn_meter_of(&self, id: u32, name: &str, is_source: bool, cell: Arc<AtomicU32>) {
+        if !meterable(name, is_source) {
+            return;
+        }
+        let Some(m) = spawn_meter(&self.core, id, name, is_source, cell) else {
+            return;
+        };
+        if !self.metering.get() {
+            let _ = m.0.set_active(false);
+        }
+        self.meters.borrow_mut().insert(id, m);
+    }
+
+    fn removed(&self, id: u32) {
+        self.shared.nodes.lock().unwrap().retain(|n| n.id != id);
+        self.shared.levels.lock().unwrap().remove(&id);
+        self.shared.volumes.lock().unwrap().remove(&id);
+        self.meters.borrow_mut().remove(&id);
+        self.watches.borrow_mut().remove(&id);
+    }
+}
+
+/// Suspension et reprise des flux de mesure.
+fn obey(
+    order: Order,
+    metering: &Cell<bool>,
+    meters: &RefCell<HashMap<u32, Meter>>,
+    shared: &Shared,
+) {
+    match order {
+        Order::Metering(on) => {
+            if metering.replace(on) == on {
+                return;
+            }
+            for (stream, _) in meters.borrow().values() {
+                let _ = stream.set_active(on);
+            }
+            // Un flux suspendu ne livre plus rien : sans cette remise a zero,
+            // la console rouvrirait sur un niveau vieux de plusieurs heures.
+            if !on {
+                for cell in shared.levels.lock().unwrap().values() {
+                    cell.store(0f32.to_bits(), Ordering::Relaxed);
+                }
+            }
+        }
+    }
+}
 
 /// Boucle principale PipeWire (thread dedie).
 ///
@@ -40,110 +152,29 @@ pub(super) fn run(shared: Arc<Shared>, orders: pw::channel::Receiver<Order>) {
     let core = Rc::new(ou_abandonner!(context.connect(None), "connexion au coeur"));
     let registry = Rc::new(ou_abandonner!(core.get_registry(), "registry"));
 
-    type Meter = (pw::stream::Stream, pw::stream::StreamListener<Arc<AtomicU32>>);
     let meters: Rc<RefCell<HashMap<u32, Meter>>> = Rc::new(RefCell::new(HashMap::new()));
-    // Les mesures tournent-elles ? Partage avec l'apparition des noeuds : un
-    // peripherique branche pendant que la console est rangee ne doit pas repartir
-    // un flux actif dans son dos.
     let metering = Rc::new(Cell::new(true));
-    // Proxys de noeud + leurs listeners, gardes en vie pour que l'abonnement aux
-    // Props reste actif (les lacher couperait les notifications de volume).
-    type Watch = (pw::node::Node, pw::node::NodeListener);
-    let watches: Rc<RefCell<HashMap<u32, Watch>>> = Rc::new(RefCell::new(HashMap::new()));
+    let watcher = Rc::new(Watcher {
+        core,
+        registry: registry.clone(),
+        shared: shared.clone(),
+        meters: meters.clone(),
+        watches: Rc::new(RefCell::new(HashMap::new())),
+        metering: metering.clone(),
+    });
 
-    // Apparition d'un objet global.
-    let core_g = core.clone();
-    let shared_g = shared.clone();
-    let meters_g = meters.clone();
-    let registry_g = registry.clone();
-    let watches_g = watches.clone();
-    let metering_g = metering.clone();
+    let watcher_add = watcher.clone();
     let _listener = registry
         .add_listener_local()
-        .global(move |global| {
-            if global.type_ != pw::types::ObjectType::Node {
-                return;
-            }
-            let Some(props) = global.props else { return };
-            // `Audio/Source/Virtual` compte autant que `Audio/Source` : c'est la
-            // classe des micros virtuels, donc celle de ce que l'appli fabrique
-            // elle-meme. Les ecarter promettait une section « VIRTUAL MICS » que
-            // rien ne pouvait remplir.
-            let is_source = match props.get("media.class") {
-                Some("Audio/Sink") => false,
-                Some("Audio/Source" | "Audio/Source/Virtual") => true,
-                _ => return,
-            };
-            let id = global.id;
-            let name = props.get("node.name").unwrap_or("").to_string();
-            let description = props
-                .get("node.description")
-                .unwrap_or(&name)
-                .to_string();
-
-            shared_g.nodes.lock().unwrap().push(PwNode {
-                id,
-                name: name.clone(),
-                description,
-                is_bus: false, // recalcule a la lecture, cf. `nodes()`
-                is_source,
-                plumbing: false, // decide a la liaison, cf. `watch_volume`
-            });
-
-            // La cellule est creee dans tous les cas — l'affichage attend une
-            // entree par noeud ; seul le stream peut manquer, cf. `meterable`.
-            let cell = Arc::new(AtomicU32::new(0));
-            shared_g.levels.lock().unwrap().insert(id, cell.clone());
-            if meterable(&name, is_source) {
-                if let Some(m) = spawn_meter(&core_g, id, &name, is_source, cell) {
-                    if !metering_g.get() {
-                        let _ = m.0.set_active(false);
-                    }
-                    meters_g.borrow_mut().insert(id, m);
-                }
-            }
-
-            // Abonnement au volume/mute du noeud.
-            if let Some(w) = watch_volume(&registry_g, global, id, &shared_g) {
-                watches_g.borrow_mut().insert(id, w);
-            }
-        })
-        .global_remove({
-            let shared_r = shared.clone();
-            let meters_r = meters.clone();
-            let watches_r = watches.clone();
-            move |id| {
-                shared_r.nodes.lock().unwrap().retain(|n| n.id != id);
-                shared_r.levels.lock().unwrap().remove(&id);
-                shared_r.volumes.lock().unwrap().remove(&id);
-                meters_r.borrow_mut().remove(&id);
-                watches_r.borrow_mut().remove(&id);
-            }
-        })
+        .global(move |global| watcher_add.added(global))
+        .global_remove(move |id| watcher.removed(id))
         .register();
 
     // Le recepteur doit vivre aussi longtemps que la boucle : le lacher retirerait
     // la source d'evenements.
     let _orders = orders.attach(mainloop.loop_(), {
         let shared_o = shared.clone();
-        let meters_o = meters.clone();
-        move |order| match order {
-            Order::Metering(on) => {
-                if metering.replace(on) == on {
-                    return;
-                }
-                for (stream, _) in meters_o.borrow().values() {
-                    let _ = stream.set_active(on);
-                }
-                // Un flux suspendu ne livre plus rien : sans cette remise a zero,
-                // la console rouvrirait sur un niveau vieux de plusieurs heures.
-                if !on {
-                    for cell in shared_o.levels.lock().unwrap().values() {
-                        cell.store(0f32.to_bits(), Ordering::Relaxed);
-                    }
-                }
-            }
-        }
+        move |order| obey(order, &metering, &meters, &shared_o)
     });
 
     mainloop.run();

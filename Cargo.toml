@@ -1,6 +1,6 @@
 [package]
 name = "virtmix"
-version = "1.2.2"
+version = "1.2.3"
 edition = "2021"
 description = "Table de mixage virtuelle modulaire pour PipeWire (style VoiceMeeter)"
 license = "MIT"
