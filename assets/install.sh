@@ -221,13 +221,13 @@ plugin_present() {
   return 1
 }
 
-# Les DEUX plugins comptent, pas seulement le gate. `fx::create_conf` refuse
-# d'ecrire la chaine si l'un des deux manque — le service refuserait de la charger
-# — donc un poste qui n'aurait que le gate obtient un bouton FX mort, et non un
-# gate sans compresseur.
+# Les TROIS plugins comptent, pas seulement le gate. `fx::create_conf` refuse
+# d'ecrire la chaine si l'un des trois manque — le service refuserait de la charger
+# — donc un poste qui n'aurait que le gate obtient un bouton FX mort, et non une
+# chaine amputee de l'eq ou du compresseur.
 plugins_presents() {
   local f chemins="${LADSPA_PATH:-}"
-  for f in gate_1410.so sc4m_1916.so; do
+  for f in gate_1410.so sc4m_1916.so dj_eq_1901.so; do
     plugin_present "$f" "$chemins" || return 1
   done
   return 0
@@ -256,7 +256,7 @@ verifier_prerequis() {
   command -v pactl     >/dev/null 2>&1 || besoin "pactl (liste des applications)" pulseaudio-utils    pulseaudio-utils    obligatoire
   # Les quatre outils pw-* viennent du meme paquet : un seul test suffit.
   command -v pw-link   >/dev/null 2>&1 || besoin "pw-link, pw-cli, pw-loopback, pw-metadata" pipewire-bin pipewire-utils obligatoire
-  plugins_presents                     || besoin "les plugins des effets micro (gate + compresseur)" swh-plugins swh-plugins facultatif
+  plugins_presents                     || besoin "les plugins des effets micro (gate + compresseur + eq)" swh-plugins swh-plugins facultatif
 
   # --- ce qu'il faut pour la COMPILER ---
   command -v cargo     >/dev/null 2>&1 || besoin "cargo (compilateur Rust)"       cargo               cargo               obligatoire

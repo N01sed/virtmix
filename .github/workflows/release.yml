@@ -1,0 +1,72 @@
+# Le paquet Debian d'une version publiee : compile, empaquete, attache a la release
+# du tag. Il ne se declenche que la ou des tags sont poses.
+#
+# LE choix qui decide de tout est `container: debian:12`. La glibc de la machine de
+# compilation devient le plancher de compatibilite du binaire : compile sur le
+# runner nu (Ubuntu 24.04, glibc 2.39), le paquet refuserait de s'installer sur
+# Debian 12. Depuis bookworm, il remonte vers trixie et Ubuntu 24.04 ; l'inverse
+# est faux.
+#
+# Ce qu'il ne fait PAS : signer quoi que ce soit. Le depot APT et sa signature sont
+# assembles ailleurs, a partir de la release publiee ici.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  paquet:
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      # Avant `checkout` : sans `git`, l'action retombe sur un telechargement par
+      # l'API et le depot n'a plus d'historique. `ca-certificates` conditionne tout
+      # le reste, rustup compris.
+      - name: Chaine de compilation
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl jq git build-essential pkg-config \
+            libpipewire-0.3-dev libclang-dev \
+            libfontconfig-dev libfreetype-dev libxkbcommon-dev
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # La chaine officielle plutot que celle de bookworm : Rust 1.63 n'y suffirait
+      # pas pour Slint.
+      - name: Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --default-toolchain stable --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: cargo-deb
+        run: cargo install cargo-deb --locked
+
+      # Un tag qui ne dit pas la meme chose que Cargo.toml publierait un paquet dont
+      # le numero ment. Mieux vaut echouer ici que le decouvrir chez l'utilisateur.
+      - name: Le tag et Cargo.toml disent la meme version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          cargo="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          echo "tag=$tag  Cargo.toml=$cargo"
+          [ "$tag" = "$cargo" ] || { echo "::error::le tag et Cargo.toml divergent"; exit 1; }
+
+      - name: Construction du paquet
+        run: bash assets/paquet.sh
+
+      - name: Publication sur la release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          deb="$(ls target/debian/virtmix_*_amd64.deb)"
+          bash .github/publier-release.sh "$GITHUB_REF_NAME" "$deb"

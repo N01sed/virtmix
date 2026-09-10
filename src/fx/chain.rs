@@ -6,7 +6,7 @@ use std::process::Command;
 
 use crate::audio;
 
-use super::plugins::{plugin_path, plugin_path_of, COMP_PLUGIN_FILE};
+use super::plugins::{plugin_path, plugin_path_of, COMP_PLUGIN_FILE, EQ_PLUGIN_FILE, EQ_PLUGIN_LABEL};
 
 pub fn fx_node(node_name: &str) -> String {
     format!("fx.{node_name}")
@@ -32,13 +32,15 @@ pub fn is_created(node_name: &str) -> bool {
 
 /// Le fragment de conf du filter-chain : la CHAINE d'effets du micro.
 ///
-/// Gate PUIS compresseur : l'inverse remonterait le bruit de fond entre les phrases
-/// avant que le gate ne le coupe. Les deux sont toujours ecrits, meme inutilises —
-/// chacun se neutralise par ses propres reglages, ce qui evite un redemarrage du
-/// service pour en activer un.
-fn build_conf(node_name: &str, gate: &Path, comp: &Path) -> String {
+/// Gate PUIS compresseur PUIS EQ : l'inverse gate/comp remonterait le bruit de fond
+/// entre les phrases avant que le gate ne le coupe. L'EQ facon la tonalite APRES le
+/// controle de niveau, dernier etage. Les trois sont toujours ecrits, meme
+/// inutilises — chacun se neutralise par ses propres reglages, ce qui evite un
+/// redemarrage du service pour en activer un.
+fn build_conf(node_name: &str, gate: &Path, comp: &Path, eq: &Path) -> String {
     let gate = gate.display();
     let comp = comp.display();
+    let eq = eq.display();
     format!(
         r#"context.modules = [
     {{ name = libpipewire-module-filter-chain
@@ -59,12 +61,19 @@ fn build_conf(node_name: &str, gate: &Path, comp: &Path) -> String {
                         plugin = {comp}
                         label = sc4m
                     }}
+                    {{
+                        type = ladspa
+                        name = eq
+                        plugin = {eq}
+                        label = {EQ_PLUGIN_LABEL}
+                    }}
                 ]
                 links = [
                     {{ output = "gate:Output" input = "comp:Input" }}
+                    {{ output = "comp:Output" input = "eq:Input" }}
                 ]
                 inputs = [ "gate:Input" ]
-                outputs = [ "comp:Output" ]
+                outputs = [ "eq:Output" ]
             }}
             capture.props = {{
                 node.name = "capture.fx.{node_name}"
@@ -104,22 +113,27 @@ pub fn create_conf(node_name: &str) -> bool {
     if is_created(node_name) && !needs_upgrade(node_name) {
         return false;
     }
-    // Les DEUX : une conf qui pointe vers un fichier absent est un filter-chain que
+    // Les TROIS : une conf qui pointe vers un fichier absent est un filter-chain que
     // le service refuse de charger, et le micro perdrait ses envois pour rien.
-    let (Some(gate), Some(comp)) = (plugin_path(), plugin_path_of(COMP_PLUGIN_FILE)) else {
+    let (Some(gate), Some(comp), Some(eq)) = (
+        plugin_path(),
+        plugin_path_of(COMP_PLUGIN_FILE),
+        plugin_path_of(EQ_PLUGIN_FILE),
+    ) else {
         return false;
     };
     let _ = std::fs::create_dir_all(conf_dir());
-    std::fs::write(conf_path(node_name), build_conf(node_name, &gate, &comp)).is_ok()
+    std::fs::write(conf_path(node_name), build_conf(node_name, &gate, &comp, &eq)).is_ok()
 }
 
-/// Cette chaine date-t-elle d'avant le compresseur ? Elle sera reecrite en place :
-/// le fichier est entierement genere, il ne porte aucun choix de l'utilisateur.
+/// Cette chaine date-t-elle d'avant le compresseur ou l'EQ ? Elle sera reecrite en
+/// place : le fichier est entierement genere, il ne porte aucun choix de
+/// l'utilisateur.
 pub fn needs_upgrade(node_name: &str) -> bool {
     let Ok(text) = std::fs::read_to_string(conf_path(node_name)) else {
         return false;
     };
-    !text.contains("name = comp")
+    !text.contains("name = comp") || !text.contains("name = eq")
 }
 
 /// `enable` avant `restart`, et ce n'est pas decoratif : l'unite n'est activee par

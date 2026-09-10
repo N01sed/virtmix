@@ -49,9 +49,16 @@ pub(super) fn wire(app: &Rc<App>, ui: &AppWindow, tray: &TrayIcon) {
         move || app.toggle_autostart()
     });
 
-    // La seule vraie sortie : la boucle s'arrete, `main` rend la main.
-    tray.on_quit(|| {
-        let _ = slint::quit_event_loop();
+    // La seule vraie sortie : la boucle s'arrete, `main` rend la main. Un
+    // enregistrement en cours n'a pas de parent pour l'arreter une fois l'appli
+    // partie — un `Child` non attendu devient orphelin, pas tue, et continuerait
+    // d'ecrire indefiniment dans son fichier sans plus personne pour le savoir.
+    tray.on_quit({
+        let app = app.clone();
+        move || {
+            app.stop_all_recordings();
+            let _ = slint::quit_event_loop();
+        }
     });
 }
 

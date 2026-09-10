@@ -8,6 +8,7 @@ mod autostart;
 mod config;
 mod fx;
 mod instance;
+mod panmix;
 mod preflight;
 mod profile;
 mod routing;

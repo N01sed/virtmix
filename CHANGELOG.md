@@ -1,5 +1,53 @@
 # Journal des versions
 
+## 1.3.0
+
+- **Un bouton REC sur chaque tranche.** Enregistrement indépendant, un `.wav` par
+  piste dans `~/Music/VirtMix/`, même pour les sorties — capter exactement ce qui
+  part vers le matériel. Construit sur `pw-record` : le point de capture est
+  identique à celui du VU-mètre (le nœud pour un micro, son monitor pour un bus ou
+  une sortie), donc jamais une surprise par rapport à ce qui s'affiche déjà.
+  Aucune dépendance nouvelle — `pw-record` vient du même paquet que le reste des
+  outils `pw-*` déjà requis.
+
+## 1.2.4
+
+VirtMix s'empaquette, et la chaîne d'effets d'un micro s'étend.
+
+- **Un EQ 3 bandes, piloté par un pad XY.** Grave, médium, aigu — mais réglés d'un
+  geste (tilt chaud/brillant, présence fine/pleine) plutôt qu'à coups de trois
+  sliders. Portée volontairement asymétrique : le boost plafonne pile à la borne
+  réelle du plugin (+6 dB), la coupe va plus loin (18 dB sur le tilt, 15 dB sur la
+  présence) — une portée symétrique laissait la moitié de la course du pad sans
+  aucun effet côté boost.
+- **Un panoramique dur (gauche/centre/droite)** sur les envois d'une entrée : où le
+  signal atterrit dans le champ stéréo d'une sortie, utile pour composer une image
+  stéréo sur le micro virtuel plutôt que tout entendre centré.
+- **La capture d'une vraie paire stéréo (bouton ST).** Une entrée qui expose deux
+  canaux (ligne stéréo, micros XY) peut les capter ensemble, chacun placé en continu
+  dans le champ stéréo par son propre curseur — plutôt que de n'en garder qu'un. Un
+  filter-chain dédié, construit avec les plugins *builtin* `copy`/`mixer` de
+  PipeWire : aucune dépendance externe. Incompatible avec le gate/compresseur/EQ,
+  qui restent mono.
+- **Un paquet Debian.** `./assets/paquet.sh` produit un `.deb` qui pose le binaire
+  dans `/usr/bin`, les icônes dans le thème `hicolor` du système et l'entrée de menu
+  dans `/usr/share/applications` — l'équivalent système de ce que l'installeur fait
+  dans le dossier de l'utilisateur. Les deux voies coexistent sans se marcher dessus.
+- **Les dépendances déclarées sont celles qui manquent vraiment.** `dpkg-shlibdeps`
+  ne voit que ce que le binaire lie : il trouve la libc, fontconfig, freetype et
+  PipeWire, mais **pas** les bibliothèques X11, Wayland et GL — winit les ouvre par
+  `dlopen`, essayant Wayland puis retombant sur X11. Sans elles, VirtMix s'arrête au
+  démarrage sur un échec qui ne nomme aucun paquet. Elles sont donc listées à la
+  main, d'après les chaînes du binaire et non d'après une supposition.
+- **`swh-plugins` est recommandé, pas requis** : sans lui, le bouton FX est grisé et
+  tout le reste fonctionne. L'exiger imposerait une chaîne LADSPA à qui ne veut que
+  le mixeur.
+- **Installé par paquet, VirtMix renvoie vers `apt`.** Le bouton de mise à jour
+  cherchait un dépôt git à côté du binaire et annonçait « sources not found » à qui
+  n'en a jamais eu. Il dit désormais la commande qui convient. La vérification passe
+  avant la recherche des sources : un marqueur laissé par une compilation antérieure
+  ne doit pas reprendre la main sur le paquet installé.
+
 ## 1.2.3
 
 Aucun changement de comportement pour l'utilisateur — nettoyage remonté par l'analyse

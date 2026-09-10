@@ -10,7 +10,7 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Type } from "theme.slint";
-import { Btn, Tag, GateRow } from "widgets.slint";
+import { Btn, Tag, GateRow, XyPad } from "widgets.slint";
 
 export component FxDrawer inherits Rectangle {
     in property <string> display-name;
@@ -49,8 +49,32 @@ export component FxDrawer inherits Rectangle {
     // supprimer coute un redemarrage du service et un bref glitch.
     in-out property <bool> confirm-remove: false;
 
+    // ---- EQ 3 bandes (dj_eq_mono), en aval du compresseur ----
+    //
+    // Un pad XY, pas trois sliders : X = tilt (grave/aigu en miroir), Y = presence
+    // (medium). Les gains bruts restent la source de verite cote Rust ; le pad n'en
+    // est qu'une VUE, reconvertie a l'ouverture (`gains-to-pad`) et a l'ecriture
+    // (`pad-to-gains`) — voir eq-matriciel dans le coffre.
+    in-out property <bool> eq-enabled;
+    in-out property <float> eq-tilt: 0;
+    in-out property <float> eq-presence: 0;
+    // Portee du pad en dB, decidee cote Rust (`fx::TILT_BOOST_DB` etc.) pour ne pas
+    // dupliquer la constante entre les deux langages. ASYMETRIQUE : le plugin ne
+    // monte qu'a +6 dB mais descend bien plus bas (voir eq-matriciel dans le
+    // coffre) — une portee symetrique laissait la moitie du pad sans effet cote
+    // boost, d'ou le retour "modification trop faible".
+    in property <float> eq-tilt-boost: 6;
+    in property <float> eq-tilt-cut: 18;
+    in property <float> eq-presence-boost: 6;
+    in property <float> eq-presence-cut: 15;
+
     callback gate-changed();
     callback comp-changed();
+    callback eq-changed();
+    // Coalesce cote Rust (~25 Hz pendant le drag) ; `eq-released` garantit
+    // l'application de la position finale.
+    callback eq-pad-moved();
+    callback eq-pad-released();
     callback gate-remove();
     callback close-requested();
 
@@ -318,6 +342,76 @@ export component FxDrawer inherits Rectangle {
                         wrap: word-wrap;
                     }
                 }
+
+                Text {
+                    text: "→";
+                    color: Palette.text-hint;
+                    font-size: Type.value;
+                    vertical-alignment: center;
+                }
+
+                // ================================ 3 · VOICE EQ
+                VerticalLayout {
+                    max-width: 260px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Tag {
+                            label: "3 · VOICE EQ";
+                            accent: Palette.amber;
+                        }
+                        Btn {
+                            label: root.eq-enabled ? "ENABLED" : "OFF";
+                            active: root.eq-enabled;
+                            accent: Palette.amber;
+                            clicked => {
+                                root.eq-enabled = !root.eq-enabled;
+                                root.eq-changed();
+                            }
+                        }
+                    }
+
+                    XyPad {
+                        accent: Palette.amber;
+                        tilt <=> root.eq-tilt;
+                        presence <=> root.eq-presence;
+                        moved => { root.eq-pad-moved(); }
+                        released => { root.eq-pad-released(); }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        Text {
+                            // Miroir du HI : ce que le tilt donne a `lo` est mis a
+                            // l'echelle boost/cut opposee (cf. `fx::pad_to_gains`).
+                            text: "LO " + round(-root.eq-tilt * (root.eq-tilt >= 0 ? root.eq-tilt-cut : root.eq-tilt-boost)) + "dB";
+                            color: Palette.text-dim;
+                            font-size: Type.body;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: "MID " + round(root.eq-presence * (root.eq-presence >= 0 ? root.eq-presence-boost : root.eq-presence-cut)) + "dB";
+                            color: Palette.text-dim;
+                            font-size: Type.body;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: "HI " + round(root.eq-tilt * (root.eq-tilt >= 0 ? root.eq-tilt-boost : root.eq-tilt-cut)) + "dB";
+                            color: Palette.text-dim;
+                            font-size: Type.body;
+                            font-weight: 600;
+                        }
+                    }
+                    Text {
+                        text: "tilt (X) tips low/high in mirror, presence (Y) shapes the mid";
+                        color: Palette.text-off;
+                        font-size: Type.body;
+                        font-weight: 500;
+                        wrap: word-wrap;
+                    }
+                }
             }
         }
 
@@ -336,7 +430,7 @@ export component FxDrawer inherits Rectangle {
                 padding-bottom: 8px;
                 spacing: 10px;
                 Text {
-                    text: "swh-plugins · gate_1410 → sc4m_1916 · restarts filter-chain.service on first enable";
+                    text: "swh-plugins · gate_1410 → sc4m_1916 → dj_eq_1901 · restarts filter-chain.service on first enable";
                     color: Palette.text-off;
                     font-size: Type.micro;
                     font-weight: 500;

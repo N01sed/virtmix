@@ -72,17 +72,29 @@ pub const REQUIREMENTS: &[Requirement] = &[
         level: Level::Degraded,
     },
     Requirement {
+        what: "pw-record",
+        package: "pipewire-bin",
+        loses: "per-track recording (REC button) unavailable",
+        level: Level::Degraded,
+    },
+    Requirement {
         what: fx::PLUGIN_FILE,
         package: "swh-plugins",
         loses: "noise gate unavailable",
         level: Level::Degraded,
     },
     // Meme chaine que le gate : le service refuse de charger la conf si l'un des
-    // deux fichiers manque, et ce sont donc les DEUX effets qui disparaissent.
+    // trois fichiers manque, et ce sont donc les TROIS effets qui disparaissent.
     Requirement {
         what: fx::COMP_PLUGIN_FILE,
         package: "swh-plugins",
         loses: "compressor unavailable",
+        level: Level::Degraded,
+    },
+    Requirement {
+        what: fx::EQ_PLUGIN_FILE,
+        package: "swh-plugins",
+        loses: "voice EQ unavailable",
         level: Level::Degraded,
     },
 ];
@@ -115,10 +127,13 @@ impl Report {
         self.missing.iter().any(|r| r.level == Level::Fatal)
     }
 
-    /// Les DEUX plugins, declares dans la meme conf, et `pw-cli` pour les regler :
+    /// Les TROIS plugins, declares dans la meme conf, et `pw-cli` pour les regler :
     /// un effet qu'on ne peut pas regler serait pire que rien.
     pub fn fx_available(&self) -> bool {
-        !self.lacks(fx::PLUGIN_FILE) && !self.lacks(fx::COMP_PLUGIN_FILE) && !self.lacks("pw-cli")
+        !self.lacks(fx::PLUGIN_FILE)
+            && !self.lacks(fx::COMP_PLUGIN_FILE)
+            && !self.lacks(fx::EQ_PLUGIN_FILE)
+            && !self.lacks("pw-cli")
     }
 
     pub fn bus_available(&self) -> bool {
@@ -127,6 +142,10 @@ impl Report {
 
     pub fn engine_tunable(&self) -> bool {
         !self.lacks("pw-metadata")
+    }
+
+    pub fn recording_available(&self) -> bool {
+        !self.lacks("pw-record")
     }
 
     /// Les paquets sont dedoublonnes : trois outils du meme paquet ne donnent pas

@@ -28,6 +28,7 @@ impl App {
     fn capture_strips(&self) -> Vec<profile::Strip> {
         let gates = self.state.gate_params.borrow();
         let comps = self.state.comp_params.borrow();
+        let eqs = self.state.eq_params.borrow();
         let strips = &self.models.strips;
         (0..strips.row_count())
             .filter_map(|i| strips.row_data(i))
@@ -38,12 +39,17 @@ impl App {
                     volume: profile::round_volume(s.volume),
                     muted: s.muted,
                     channel: s.mic_channel,
+                    pan: s.mic_pan,
+                    stereo: s.mic_stereo,
+                    pos_l: s.mic_pos_l,
+                    pos_r: s.mic_pos_r,
                     outputs: s.routed_to_outputs.iter().collect(),
                     mics: s.routed_to_mics.iter().collect(),
                     // Le cache est rempli par `build_strip` pour tout micro dont la
                     // chaine existe : absent d'ici, absent de la machine.
                     gate: s.is_source.then(|| gates.get(&node).copied()).flatten(),
                     comp: s.is_source.then(|| comps.get(&node).copied()).flatten(),
+                    eq: s.is_source.then(|| eqs.get(&node).copied()).flatten(),
                     node,
                 }
             })

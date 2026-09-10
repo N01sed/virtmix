@@ -15,7 +15,23 @@ fn seul_available_propose_la_mise_a_jour() {
     assert!(Status::Available(1).available());
     assert!(!Status::UpToDate.available());
     assert!(!Status::NoSource.available());
+    assert!(!Status::Packaged.available());
     assert!(!Status::Failed("x".into()).available());
+}
+
+#[test]
+fn une_installation_par_paquet_renvoie_vers_apt() {
+    // Le seul signal disponible, et il suffit : /usr n'appartient qu'au
+    // gestionnaire de paquets. L'installeur par les sources vise ~/.local/bin,
+    // cargo target/ — aucun des deux ne peut etre confondu avec un paquet.
+    assert!(packaged(Path::new("/usr/bin/virtmix")));
+    assert!(!packaged(Path::new("/home/moi/.local/bin/virtmix")));
+    assert!(!packaged(Path::new("/home/moi/dev/virtmix/target/release/virtmix")));
+
+    // Le message nomme la commande : "mettre a jour par apt" sans dire laquelle
+    // laisserait chercher.
+    let m = Status::Packaged.message();
+    assert!(m.contains("apt upgrade"), "{m}");
 }
 
 #[test]

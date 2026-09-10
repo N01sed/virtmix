@@ -15,7 +15,7 @@
 //!    est un bus que l'utilisateur a retire.
 
 use crate::config::Config;
-use crate::fx::{CompParams, GateParams};
+use crate::fx::{CompParams, EqParams, GateParams};
 
 /// Un fichier plus ancien, ou sans version, est relu par les memes fonctions :
 /// toute section absente vaut "vide".
@@ -47,6 +47,20 @@ pub struct Strip {
     pub muted: bool,
     /// Sans objet pour un bus.
     pub channel: i32,
+    /// Panoramique DUR sur les destinations stereo : -1 gauche, 0 centre (defaut,
+    /// comportement historique), 1 droite. Sans objet pour un bus (deja stereo),
+    /// ni si `stereo` est actif (`pan` est alors ignore).
+    pub pan: i32,
+    /// Matrice de positionnement stereo active (bouton ST) : capte `channel` et
+    /// `channel + 1` ensemble au lieu d'un seul port. Incompatible avec le
+    /// gate/comp/eq (chaine mono) : desactive cote UI tant que la chaine
+    /// d'effets tourne.
+    pub stereo: bool,
+    /// Position du canal GAUCHE capte dans le champ stereo d'une destination,
+    /// -1 (gauche) a +1 (droite). Sans objet si `stereo` est faux.
+    pub pos_l: f32,
+    /// Meme chose pour le canal DROIT capte.
+    pub pos_r: f32,
     /// Envois vers A1..An et B1..Bn, dans l'ordre des emplacements de `config`.
     pub outputs: Vec<bool>,
     pub mics: Vec<bool>,
@@ -55,6 +69,9 @@ pub struct Strip {
     /// Meme chaine que le gate, donc `None` dans les memes cas — plus celui d'une
     /// chaine anterieure au compresseur (cf. `fx::needs_upgrade`).
     pub comp: Option<CompParams>,
+    /// Meme chaine que le gate et le compresseur, donc `None` dans les memes cas —
+    /// plus celui d'une chaine anterieure a l'EQ (cf. `fx::needs_upgrade`).
+    pub eq: Option<EqParams>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

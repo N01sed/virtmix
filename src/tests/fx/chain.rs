@@ -8,6 +8,7 @@ fn conf_de(mic: &str) -> String {
         mic,
         Path::new("/usr/lib/ladspa/gate_1410.so"),
         Path::new("/usr/lib/ladspa/sc4m_1916.so"),
+        Path::new("/usr/lib/ladspa/dj_eq_1901.so"),
     )
 }
 
@@ -19,27 +20,33 @@ fn le_micro_se_relit_dans_la_conf_du_gate() {
 }
 
 #[test]
-fn la_chaine_enchaine_le_gate_puis_le_compresseur() {
+fn la_chaine_enchaine_gate_comp_eq() {
     // L'ORDRE est le point : le gate coupe le silence, le compresseur nivelle ce
-    // qui reste. L'inverse remonterait le bruit de fond avant qu'il soit coupe.
+    // qui reste, l'eq facon la tonalite en dernier. L'inverse remonterait le bruit
+    // de fond avant qu'il soit coupe.
     let conf = conf_de(MIC);
     assert!(conf.contains("name = gate"), "{conf}");
     assert!(conf.contains("name = comp"), "{conf}");
+    assert!(conf.contains("name = eq"), "{conf}");
     assert!(conf.contains(r#"{ output = "gate:Output" input = "comp:Input" }"#), "{conf}");
+    assert!(conf.contains(r#"{ output = "comp:Output" input = "eq:Input" }"#), "{conf}");
     // Les extremites de la chaine sont nommees explicitement.
     assert!(conf.contains(r#"inputs = [ "gate:Input" ]"#), "{conf}");
-    assert!(conf.contains(r#"outputs = [ "comp:Output" ]"#), "{conf}");
+    assert!(conf.contains(r#"outputs = [ "eq:Output" ]"#), "{conf}");
     // La chaine reste mono : c'est pourquoi le compresseur est la version mono.
     assert!(conf.contains("audio.channels = 1"), "{conf}");
 }
 
 #[test]
-fn une_conf_sans_compresseur_demande_une_mise_a_niveau() {
+fn une_conf_sans_compresseur_ou_sans_eq_demande_une_mise_a_niveau() {
     // Le critere de `needs_upgrade`, applique au contenu : une conf ecrite par une
-    // version d'avant le compresseur n'a pas le second nœud.
+    // version d'avant le compresseur (ou avant l'eq) n'a pas tous les nœuds.
     let ancienne = r#"filter.graph = { nodes = [ { name = gate } ] }"#;
     assert!(!ancienne.contains("name = comp"));
+    let sans_eq = r#"filter.graph = { nodes = [ { name = gate } { name = comp } ] }"#;
+    assert!(!sans_eq.contains("name = eq"));
     assert!(conf_de(MIC).contains("name = comp"));
+    assert!(conf_de(MIC).contains("name = eq"));
 }
 
 #[test]

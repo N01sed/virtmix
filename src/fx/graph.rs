@@ -45,21 +45,21 @@ fn dests_among(
 
 /// Cable la capture et migre les destinations relevees vers `fx.<node_name>`. A
 /// appeler apres le redemarrage du service, le temps qu'il recharge la conf.
-pub fn finish_setup(node_name: &str, channel: i32, active_dests: &[String]) {
+pub fn finish_setup(node_name: &str, channel: i32, pan: i32, active_dests: &[String]) {
     let cap = capture_node(node_name);
     let fxn = fx_node(node_name);
     link_channel_into(node_name, channel, &cap);
     for dst in active_dests {
         audio::set_link(node_name, dst, false);
-        audio::route_fx_mono(&fxn, dst, true);
+        audio::route_fx_mono(&fxn, dst, pan, true);
     }
 }
 
 /// Le pendant de `finish_setup` : sans lui, supprimer un gate rendrait le micro
 /// muet partout.
-pub fn finish_removal(node_name: &str, channel: i32, dests: &[String]) {
+pub fn finish_removal(node_name: &str, channel: i32, pan: i32, dests: &[String]) {
     for dst in dests {
-        audio::route_to_output(node_name, true, channel, dst, true);
+        audio::route_to_output(node_name, true, channel, pan, dst, true);
     }
 }
 

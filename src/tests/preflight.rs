@@ -13,6 +13,7 @@ fn une_machine_complete_n_a_rien_a_dire() {
     assert!(!r.is_fatal());
     assert_eq!(r.banner(), "");
     assert!(r.fx_available() && r.bus_available() && r.engine_tunable());
+    assert!(r.recording_available());
 }
 
 #[test]
@@ -54,6 +55,8 @@ fn chaque_manque_degrade_sa_seule_fonction() {
     assert!(sauf(&["pw-loopback"]).fx_available());
     assert!(!sauf(&["pw-metadata"]).engine_tunable());
     assert!(sauf(&["pw-metadata"]).bus_available());
+    assert!(!sauf(&["pw-record"]).recording_available());
+    assert!(sauf(&["pw-record"]).bus_available() && sauf(&["pw-record"]).fx_available());
 }
 
 #[test]
@@ -90,12 +93,13 @@ fn un_plugin_ladspa_ne_se_cherche_pas_dans_le_path() {
 }
 
 #[test]
-fn les_deux_effets_partagent_leur_disponibilite() {
+fn les_trois_effets_partagent_leur_disponibilite() {
     // Ils vivent dans la meme conf : il suffit qu'un fichier manque pour que le
-    // service refuse de la charger, donc pour que les DEUX effets disparaissent.
+    // service refuse de la charger, donc pour que les TROIS effets disparaissent.
     assert!(!sauf(&[fx::COMP_PLUGIN_FILE]).fx_available());
     assert!(!sauf(&[fx::PLUGIN_FILE]).fx_available());
-    // Et le paquet a installer ne se dit qu'une fois, meme s'il manque les deux.
-    let r = sauf(&[fx::PLUGIN_FILE, fx::COMP_PLUGIN_FILE]);
+    assert!(!sauf(&[fx::EQ_PLUGIN_FILE]).fx_available());
+    // Et le paquet a installer ne se dit qu'une fois, meme s'il manque les trois.
+    let r = sauf(&[fx::PLUGIN_FILE, fx::COMP_PLUGIN_FILE, fx::EQ_PLUGIN_FILE]);
     assert_eq!(r.banner().matches("swh-plugins").count(), 1, "{}", r.banner());
 }

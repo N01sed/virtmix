@@ -193,28 +193,30 @@ impl App {
             return;
         }
 
-        let moved: Vec<(String, bool, i32)> = self
+        let moved: Vec<(String, bool, i32, i32)> = self
             .sends_towards(slot)
             .into_iter()
-            .filter(|(node, _, _)| *node != dst)
+            .filter(|(node, ..)| *node != dst)
             .collect();
-        for (node, is_source, channel) in &moved {
-            routing::send_to_output(node, *is_source, *channel, &old, false);
+        for (node, is_source, channel, pan) in &moved {
+            routing::send_to_output(node, *is_source, *channel, *pan, &old, false);
         }
 
         // Ce qui a ete RETENU : `set_output` refuse un peripherique deja affecte
         // ailleurs, et brancher sur la valeur demandee recreerait le doublon.
         let new_dst = crate::profile::set_output(slot, &dst).output(slot);
 
-        for (node, is_source, channel) in &moved {
-            routing::send_to_output(node, *is_source, *channel, &new_dst, true);
+        for (node, is_source, channel, pan) in &moved {
+            routing::send_to_output(node, *is_source, *channel, *pan, &new_dst, true);
         }
         self.refresh_outputs();
         self.rebuild();
     }
 
-    /// (node.name, micro ?, canal) pour chaque strip envoye vers cette sortie.
-    fn sends_towards(&self, slot: usize) -> Vec<(String, bool, i32)> {
+    /// (node.name, micro ?, canal, panoramique) pour chaque strip envoye vers
+    /// cette sortie. Le mode stereo (`pan.<micro>`) n'a rien a fournir ici :
+    /// `routing::send_to_output` le detecte lui-meme via `resolve`.
+    fn sends_towards(&self, slot: usize) -> Vec<(String, bool, i32, i32)> {
         let links = audio::graph_links();
         let slots = self.slots();
         let strips = &self.models.strips;
@@ -223,7 +225,8 @@ impl App {
             .filter(|s| routing::active_sends(&s.node_name, s.is_source, &links, &slots).output(slot))
             .map(|s| {
                 let channel = self.chosen_channel(&s.node_name);
-                (s.node_name.to_string(), s.is_source, channel)
+                let pan = self.chosen_pan(&s.node_name);
+                (s.node_name.to_string(), s.is_source, channel, pan)
             })
             .collect()
     }
@@ -246,14 +249,15 @@ impl App {
             let links = audio::graph_links();
             let sends = routing::active_sends(&old, true, &links, &slots);
             let channel = self.chosen_channel(&old);
+            // Extinction : le panoramique n'a pas de prise sur un lien qu'on coupe.
             for (i, dst) in slots.outputs.iter().enumerate() {
                 if sends.output(i) {
-                    routing::send_to_output(&old, true, channel, dst, false);
+                    routing::send_to_output(&old, true, channel, 0, dst, false);
                 }
             }
             for (i, dst) in slots.mics.iter().enumerate() {
                 if sends.mic(i) {
-                    routing::send_to_mic(&old, true, channel, dst, false);
+                    routing::send_to_mic(&old, true, channel, 0, dst, false);
                 }
             }
         }

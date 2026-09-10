@@ -3,8 +3,10 @@
 //! Un thread dedie fait tourner la main loop : les objets pw sont !Send, tout
 //! reste donc sur ce thread et le GUI ne voit qu'un etat partage.
 //!
-//! Les niveaux sont ecrits depuis le thread temps reel du stream : un AtomicU32
-//! (bits d'un f32) par noeud, jamais de mutex dans le callback `process`.
+//! Les niveaux sont ecrits depuis le thread temps reel du stream : deux AtomicU32
+//! (bits d'un f32, gauche et droite) par noeud, jamais de mutex dans le callback
+//! `process`. Une source mono duplique le meme niveau sur les deux — c'est
+//! `meter_channel` qui decide du cablage, pas ce module.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -36,7 +38,7 @@ pub struct PwNode {
 #[derive(Default)]
 pub(super) struct Shared {
     pub(super) nodes: Mutex<Vec<PwNode>>,
-    pub(super) levels: Mutex<HashMap<u32, Arc<AtomicU32>>>,
+    pub(super) levels: Mutex<HashMap<u32, Arc<[AtomicU32; 2]>>>,
     /// (volume echelle wpctl, mute) par noeud, tenu par abonnement aux `Props` :
     /// evite un `wpctl get-volume` par strip a chaque tic.
     pub(super) volumes: Mutex<HashMap<u32, (f32, bool)>>,
@@ -120,11 +122,18 @@ impl PwEngine {
         nodes
     }
 
-    /// Peak courant (0.0 .. ~1.0).
-    pub fn level(&self, id: u32) -> f32 {
+    /// Peak courant (0.0 .. ~1.0), gauche et droite. Egaux pour une source mono
+    /// (le meme canal duplique sur les deux, cf. `meter_channel`) ; distincts
+    /// seulement pour une tranche en mode stereo (bouton ST).
+    pub fn level(&self, id: u32) -> (f32, f32) {
         let cell = self.shared.levels.lock().unwrap().get(&id).cloned();
-        cell.map(|c| f32::from_bits(c.load(Ordering::Relaxed)))
-            .unwrap_or(0.0)
+        cell.map(|c| {
+            (
+                f32::from_bits(c[0].load(Ordering::Relaxed)),
+                f32::from_bits(c[1].load(Ordering::Relaxed)),
+            )
+        })
+        .unwrap_or((0.0, 0.0))
     }
 
     /// Dans l'echelle de `wpctl`, la meme que les faders : lecture et ecriture

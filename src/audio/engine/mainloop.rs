@@ -15,7 +15,7 @@ use super::meter::{meterable, spawn_meter};
 use super::volume::watch_volume;
 use super::{Order, PwNode, Shared};
 
-type Meter = (pw::stream::Stream, pw::stream::StreamListener<Arc<AtomicU32>>);
+type Meter = (pw::stream::Stream, pw::stream::StreamListener<Arc<[AtomicU32; 2]>>);
 /// Proxys de noeud + leurs listeners, gardes en vie pour que l'abonnement aux
 /// Props reste actif (les lacher couperait les notifications de volume).
 type Watch = (pw::node::Node, pw::node::NodeListener);
@@ -68,7 +68,7 @@ impl Watcher {
 
         // La cellule est creee dans tous les cas — l'affichage attend une
         // entree par noeud ; seul le stream peut manquer, cf. `meterable`.
-        let cell = Arc::new(AtomicU32::new(0));
+        let cell = Arc::new([AtomicU32::new(0), AtomicU32::new(0)]);
         self.shared.levels.lock().unwrap().insert(id, cell.clone());
         self.spawn_meter_of(id, &name, is_source, cell);
 
@@ -78,7 +78,7 @@ impl Watcher {
         }
     }
 
-    fn spawn_meter_of(&self, id: u32, name: &str, is_source: bool, cell: Arc<AtomicU32>) {
+    fn spawn_meter_of(&self, id: u32, name: &str, is_source: bool, cell: Arc<[AtomicU32; 2]>) {
         if !meterable(name, is_source) {
             return;
         }
@@ -119,7 +119,8 @@ fn obey(
             // la console rouvrirait sur un niveau vieux de plusieurs heures.
             if !on {
                 for cell in shared.levels.lock().unwrap().values() {
-                    cell.store(0f32.to_bits(), Ordering::Relaxed);
+                    cell[0].store(0f32.to_bits(), Ordering::Relaxed);
+                    cell[1].store(0f32.to_bits(), Ordering::Relaxed);
                 }
             }
         }

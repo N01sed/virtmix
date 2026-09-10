@@ -5,11 +5,13 @@
 //! `Weak` vers les fenetres, possedees par `main` — pas de cycle.
 //!
 //! `models` construit et rafraichit l'affichage, `handlers` branche les callbacks,
-//! `timers` cadence le tout.
+//! `timers` cadence le tout, `slots` traduit entre le materiel et les emplacements
+//! choisis dans ⚙ (sorties, entrees, micro, gate/comp).
 
 mod handlers;
 mod models;
 mod persist;
+mod slots;
 mod timers;
 
 use std::cell::{Cell, RefCell};
@@ -21,7 +23,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use crate::audio;
 use crate::config::{Config, Device};
 use crate::fx;
-use crate::{AppWindow, MatrixRow, MicSlot, OutputSlot, Strip, TrayIcon};
+use crate::{AppWindow, MatrixRow, Strip, TrayIcon};
 
 /// `0` = "Auto".
 const RATE_OPTS: [i32; 6] = [0, 44100, 48000, 88200, 96000, 192000];
@@ -30,6 +32,9 @@ const BUF_OPTS: [i32; 7] = [0, 64, 128, 256, 512, 1024, 2048];
 struct Models {
     strips: Rc<VecModel<Strip>>,
     levels: Rc<VecModel<f32>>,
+    /// Le canal DROIT, seulement peuple pour une tranche en mode stereo (bouton
+    /// ST) — egal a `levels` sinon (meme canal duplique, cf. `meter_channel`).
+    levels_r: Rc<VecModel<f32>>,
     matrix: Rc<VecModel<MatrixRow>>, // lignes = applications
     cols: Rc<VecModel<SharedString>>, // colonnes = bus
 }
@@ -41,6 +46,15 @@ struct State {
     col_nodes: RefCell<Vec<String>>,
     /// Canal choisi pour chaque micro, conserve entre deux reconstructions.
     mic_channels: RefCell<HashMap<String, i32>>,
+    /// Panoramique choisi pour chaque micro (-1 gauche, 0 centre, 1 droite),
+    /// meme raison de vivre que `mic_channels`.
+    mic_pans: RefCell<HashMap<String, i32>>,
+    /// Position de chaque canal capte (bouton ST), -1..1, quand la matrice de
+    /// positionnement est active. Pas de cache pour le bouton lui-meme : sa
+    /// chaine survit sur disque, `panmix::is_created` fait foi (meme principe
+    /// que `fx::is_created` pour le gate) ; seules ses VALEURS, lues par
+    /// `pw-cli`, meritent d'etre memorisees entre deux reconstructions.
+    mic_positions: RefCell<HashMap<String, (f32, f32)>>,
     /// Traduisent l'index choisi dans un menu en `node.name`.
     outputs: RefCell<Vec<Device>>,
     inputs: RefCell<Vec<Device>>,
@@ -48,6 +62,7 @@ struct State {
     /// profil conserve ces valeurs d'une session a l'autre.
     gate_params: RefCell<HashMap<String, fx::GateParams>>,
     comp_params: RefCell<HashMap<String, fx::CompParams>>,
+    eq_params: RefCell<HashMap<String, fx::EqParams>>,
     /// La largeur de l'ecran ne se lit qu'une fois la fenetre POSEE par le systeme
     /// (cf. `fit_screen`) : le drapeau evite de la redemander a chaque image.
     screen_known: Cell<bool>,
@@ -55,6 +70,15 @@ struct State {
     /// l'enregistrement ne valent quoi que ce soit : l'ecran ne montre pas encore le
     /// pupitre qu'on est en train de remonter.
     applied: Cell<bool>,
+    /// Un `pw-record` en cours par tranche (node.name), avec le fichier qu'il
+    /// ecrit. Tenu ici et non sur disque : contrairement a un bus ou un
+    /// filter-chain, un enregistrement n'a aucun sens a retrouver au demarrage
+    /// suivant — il s'arrete avec la session qui l'a lance, volontairement.
+    recordings: RefCell<HashMap<String, (std::process::Child, std::path::PathBuf)>>,
+    /// Coalesce les appels `pw-cli` du pad XY de l'EQ pendant un drag (~25 Hz) —
+    /// sans ca, la cadence brute de la souris sature/lague. `None` = pas de drag
+    /// en cours, ou pas encore de premier point.
+    eq_drag_last: Cell<Option<std::time::Instant>>,
 }
 
 /// Les timers, gardes en vie ici pour toute la duree de l'application.
@@ -73,6 +97,10 @@ struct Timers {
     /// Apres la creation d'un filter-chain. Un par micro : activer un 2e gate ne
     /// doit pas annuler le cablage en cours du premier.
     gate: RefCell<HashMap<String, slint::Timer>>,
+    /// Le pendant de `gate`, pour la matrice de positionnement stereo (bouton
+    /// ST) — timer distinct plutot que partage, ces deux chaines pouvant en
+    /// theorie etre activees/desactivees coup sur coup independamment.
+    pan: RefCell<HashMap<String, slint::Timer>>,
 }
 
 pub struct App {
@@ -99,6 +127,7 @@ impl App {
             models: Models {
                 strips: Rc::new(VecModel::default()),
                 levels: Rc::new(VecModel::default()),
+                levels_r: Rc::new(VecModel::default()),
                 matrix: Rc::new(VecModel::default()),
                 cols: Rc::new(VecModel::default()),
             },
@@ -108,6 +137,7 @@ impl App {
 
         ui.set_strips(ModelRc::from(app.models.strips.clone()));
         ui.set_levels(ModelRc::from(app.models.levels.clone()));
+        ui.set_levels_r(ModelRc::from(app.models.levels_r.clone()));
         ui.set_matrix_rows(ModelRc::from(app.models.matrix.clone()));
         ui.set_matrix_cols(ModelRc::from(app.models.cols.clone()));
 
@@ -120,6 +150,7 @@ impl App {
         ui.set_fx_available(checks.fx_available());
         ui.set_bus_available(checks.bus_available());
         ui.set_engine_tunable(checks.engine_tunable());
+        ui.set_recording_available(checks.recording_available());
 
         // Le champ d'export et le selecteur graphique font partie du pupitre, meme
         // quand ce dernier n'existe pas sur cette machine.
@@ -149,137 +180,6 @@ impl App {
         ui.set_buffer_index(qi.unwrap_or(0) as i32);
         ui.set_eff_rate(audio::effective_rate());
         ui.set_eff_quantum(audio::effective_quantum());
-    }
-
-    /// Inconditionnel : demarrage, ⟳, et changement de sortie.
-    fn refresh_outputs(&self) {
-        self.apply_outputs(audio::devices::outputs());
-    }
-
-    /// Les entrees que la machine propose, le micro virtuel exclu.
-    fn hardware_inputs(&self) -> Vec<Device> {
-        audio::devices::inputs(&self.slots().mic(0))
-    }
-
-    /// Uniquement si la liste a bouge, car appele a chaque reconstruction :
-    /// reecrire les modeles des combos pour rien refermerait un menu ouvert sous le
-    /// curseur.
-    pub(super) fn refresh_outputs_if_changed(&self) {
-        let devices = audio::devices::outputs();
-        let changed = devices != *self.state.outputs.borrow();
-        if changed {
-            self.apply_outputs(devices);
-        }
-    }
-
-    /// Tous ont "— none —" en tete, liberer un emplacement faisant partie du
-    /// reglage : d'ou des index UI decales de 1. Une sortie configuree mais ABSENTE
-    /// n'est dans aucun menu et se signale "hors ligne", plutot que de passer pour
-    /// un reglage vide.
-    fn apply_outputs(&self, devices: Vec<Device>) {
-        let Some(ui) = self.ui.upgrade() else { return };
-        let cfg = self.slots();
-
-        let mut labels = vec![SharedString::from("— none —")];
-        labels.extend(devices.iter().map(|d| SharedString::from(&d.description)));
-
-        let slots: Vec<OutputSlot> = cfg
-            .outputs
-            .iter()
-            .enumerate()
-            .map(|(i, name)| {
-                let found = devices.iter().position(|d| &d.name == name);
-                OutputSlot {
-                    label: format!("A{}", i + 1).into(),
-                    // +1 pour l'entree "aucune", ou retombe un peripherique absent.
-                    index: found.map_or(0, |j| j as i32 + 1),
-                    configured: !name.is_empty(),
-                    present: found.is_some(),
-                }
-            })
-            .collect();
-
-        ui.set_output_options(ModelRc::from(Rc::new(VecModel::from(labels))));
-        ui.set_output_slots(ModelRc::from(Rc::new(VecModel::from(slots))));
-
-        *self.state.outputs.borrow_mut() = devices;
-    }
-
-    /// Il n'y en a qu'UN et son nom n'est pas un reglage : rien ne vient du
-    /// materiel ici, et rien n'est editable.
-    pub(super) fn refresh_mics(&self) {
-        let Some(ui) = self.ui.upgrade() else { return };
-        let cfg = self.slots();
-        let slots: Vec<MicSlot> = cfg
-            .mics
-            .iter()
-            .map(|name| MicSlot {
-                // Une seule destination : le numero ne distinguerait rien.
-                label: "B".into(),
-                name: name.clone().into(),
-                configured: !name.is_empty(),
-            })
-            .collect();
-        ui.set_mic_slots(ModelRc::from(Rc::new(VecModel::from(slots))));
-        ui.set_vmic_name(cfg.mics.first().cloned().unwrap_or_default().into());
-    }
-
-    pub(super) fn refresh_inputs(&self) {
-        self.apply_inputs(self.hardware_inputs());
-    }
-
-    /// Meme garde-fou que `refresh_outputs_if_changed`.
-    pub(super) fn refresh_inputs_if_changed(&self) {
-        let devices = self.hardware_inputs();
-        if devices != *self.state.inputs.borrow() {
-            self.apply_inputs(devices);
-        }
-    }
-
-    /// Meme convention que les sorties.
-    fn apply_inputs(&self, devices: Vec<Device>) {
-        let Some(ui) = self.ui.upgrade() else { return };
-        let cfg = self.slots();
-
-        let mut labels = vec![SharedString::from("— none —")];
-        labels.extend(devices.iter().map(|d| SharedString::from(&d.description)));
-
-        let slots: Vec<OutputSlot> = cfg
-            .inputs
-            .iter()
-            .enumerate()
-            .map(|(i, name)| {
-                let found = devices.iter().position(|d| &d.name == name);
-                OutputSlot {
-                    label: format!("IN {}", i + 1).into(),
-                    index: found.map_or(0, |j| j as i32 + 1),
-                    configured: !name.is_empty(),
-                    present: found.is_some(),
-                }
-            })
-            .collect();
-
-        ui.set_input_options(ModelRc::from(Rc::new(VecModel::from(labels))));
-        ui.set_input_slots(ModelRc::from(Rc::new(VecModel::from(slots))));
-
-        *self.state.inputs.borrow_mut() = devices;
-    }
-
-    /// Compte ce que ⚙ propose au menage. La liste des micros vient de `pactl` et
-    /// non du registry natif, encore vide au premier `rebuild` : tous les gates
-    /// passeraient pour orphelins.
-    fn refresh_orphans(&self) {
-        let Some(ui) = self.ui.upgrade() else { return };
-        let n = fx::orphan_gates(&audio::devices::sources()).len();
-        ui.set_orphan_gates(n as i32);
-        // Meme idee cote profil. Tant que le pupitre n'est pas remonte, la liste
-        // des nœuds presents est incomplete et TOUT passerait pour absent.
-        let n = if self.state.applied.get() {
-            self.absent_strips().len()
-        } else {
-            0
-        };
-        ui.set_absent_strips(n as i32);
     }
 
     /// Transmet a la fenetre la largeur de l'ecran qui la porte.
@@ -340,85 +240,10 @@ impl App {
         self.rebuild();
     }
 
-    /// Decale de l'entree "aucune".
-    fn output_at(&self, index: i32, offset: i32) -> String {
-        let i = index - offset;
-        if i < 0 {
-            return String::new();
-        }
-        self.state
-            .outputs
-            .borrow()
-            .get(i as usize)
-            .map(|d| d.name.clone())
-            .unwrap_or_default()
-    }
-
-    /// Meme decalage, cote entrees.
-    fn input_at(&self, index: i32, offset: i32) -> String {
-        let i = index - offset;
-        if i < 0 {
-            return String::new();
-        }
-        self.state
-            .inputs
-            .borrow()
-            .get(i as usize)
-            .map(|d| d.name.clone())
-            .unwrap_or_default()
-    }
-
-    /// Relus depuis le noeud si on ne les connait pas : le filter-chain survit a
-    /// l'appli, et le tiroir afficherait sinon les defauts sur un gate actif.
-    fn gate_params_of(&self, node_name: &str) -> fx::GateParams {
-        if let Some(p) = self.state.gate_params.borrow().get(node_name) {
-            return *p;
-        }
-        // En cas d'echec on ne memorise rien : le noeud peut n'etre pas pret.
-        let Some(p) = fx::read_gate(node_name) else {
-            return fx::GateParams::default();
-        };
-        // Premiere rencontre : reecrire ses filtres de detection, sans quoi un gate
-        // anterieur au correctif reste muet (cf. `fx::key_bounds`).
-        fx::set_key_filters(node_name, &p);
-        self.state
-            .gate_params
-            .borrow_mut()
-            .insert(node_name.to_string(), p);
-        p
-    }
-
-    /// Meme relecture que pour le gate, meme raison.
-    fn comp_params_of(&self, node_name: &str) -> fx::CompParams {
-        if let Some(p) = self.state.comp_params.borrow().get(node_name) {
-            return *p;
-        }
-        // `None` = pas de chaine, ou une chaine d'avant le compresseur : les
-        // defauts sont ce qu'il faut proposer, et on ne memorise rien.
-        let Some(p) = fx::read_comp(node_name) else {
-            return fx::CompParams::default();
-        };
-        self.state
-            .comp_params
-            .borrow_mut()
-            .insert(node_name.to_string(), p);
-        p
-    }
-
     /// Les emplacements courants. Un seul point de lecture de l'etat vivant pour
     /// toute la couche applicative : les regles, elles, les recoivent en argument.
     pub(super) fn slots(&self) -> Config {
         crate::profile::slots()
-    }
-
-    /// Sans objet pour un bus.
-    fn chosen_channel(&self, node_name: &str) -> i32 {
-        self.state
-            .mic_channels
-            .borrow()
-            .get(node_name)
-            .copied()
-            .unwrap_or(0)
     }
 }
 

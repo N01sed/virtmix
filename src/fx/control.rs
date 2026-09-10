@@ -7,7 +7,10 @@ use std::process::Command;
 use crate::audio;
 
 use super::chain::capture_node;
-use super::params::{clamp_key, CompParams, GateParams, COMP_THRESHOLD_MIN, HZ_PLANCHER};
+use super::params::{
+    clamp_key, CompParams, EqParams, GateParams, COMP_THRESHOLD_MIN, EQ_GAIN_MAX, EQ_GAIN_MIN,
+    HZ_PLANCHER,
+};
 
 /// En direct, par les ports de controle LADSPA : pas de coupure, pas de
 /// redemarrage. Gate desactive = bypass (`Output select` = 1.0).
@@ -69,10 +72,34 @@ pub fn set_comp(node_name: &str, p: &CompParams) {
     );
 }
 
+/// En direct, comme le gate et le compresseur. `dj_eq_mono` n'a pas de port de
+/// bypass : l'etat coupe est obtenu par ses propres reglages, les trois gains a
+/// 0 dB — meme convention que `set_comp`.
+pub fn set_eq(node_name: &str, p: &EqParams) {
+    let (lo, mid, hi) = if p.enabled {
+        (
+            p.lo_db.clamp(EQ_GAIN_MIN, EQ_GAIN_MAX),
+            p.mid_db.clamp(EQ_GAIN_MIN, EQ_GAIN_MAX),
+            p.hi_db.clamp(EQ_GAIN_MIN, EQ_GAIN_MAX),
+        )
+    } else {
+        (0.0, 0.0, 0.0)
+    };
+    set_ports(
+        node_name,
+        "eq",
+        &[
+            ("Lo gain (dB)", lo),
+            ("Mid gain (dB)", mid),
+            ("Hi gain (dB)", hi),
+        ],
+    );
+}
+
 /// Ecrit des ports de controle sur le noeud de capture. `plugin` = le nom du nœud
-/// dans le graphe (`gate` ou `comp`).
+/// dans le graphe (`gate`, `comp` ou `eq`).
 fn set_ports(node_name: &str, plugin: &str, ports: &[(&str, f32)]) {
-    let Some(id) = find_node_id(&capture_node(node_name)) else { return };
+    let Some(id) = audio::find_node_id(&capture_node(node_name)) else { return };
     for (port, val) in ports {
         let _ = Command::new("pw-cli")
             .arg("set-param")
@@ -94,9 +121,14 @@ pub fn read_comp(node_name: &str) -> Option<CompParams> {
     parse_comp(&dump_props(node_name)?)
 }
 
+/// Meme chose pour l'EQ. `None` aussi pour une chaine d'avant lui.
+pub fn read_eq(node_name: &str) -> Option<EqParams> {
+    parse_eq(&dump_props(node_name)?)
+}
+
 /// Les `Props` du noeud de capture, telles que `pw-cli` les rend.
 fn dump_props(node_name: &str) -> Option<String> {
-    let id = find_node_id(&capture_node(node_name))?;
+    let id = audio::find_node_id(&capture_node(node_name))?;
     let out = Command::new("pw-cli")
         .args(["enum-params", &id.to_string(), "Props"])
         .output()
@@ -190,24 +222,35 @@ fn parse_comp(text: &str) -> Option<CompParams> {
     })
 }
 
-/// L'id courant d'un noeud, par son `node.name`. Les ids changent a chaque
-/// (re)creation : pas de cache possible.
-fn find_node_id(name: &str) -> Option<u32> {
-    let out = Command::new("pw-dump").output().ok()?;
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-    v.as_array()?.iter().find_map(|o| {
-        if o.get("type")?.as_str()? != "PipeWire:Interface:Node" {
-            return None;
-        }
-        let props = o.get("info")?.get("props")?;
-        if props.get("node.name")?.as_str()? == name {
-            o.get("id")?.as_u64().map(|x| x as u32)
-        } else {
-            None
-        }
+/// `None` si ses ports n'apparaissent pas : chaine d'avant l'EQ, ou pas de chaine
+/// du tout.
+fn parse_eq(text: &str) -> Option<EqParams> {
+    let found = parse_ports(text, "eq");
+    if found.is_empty() {
+        return None;
+    }
+    let d = EqParams::default();
+    let get = |name: &str, defaut: f32| {
+        found
+            .iter()
+            .find(|(p, _)| p.starts_with(name))
+            .map_or(defaut, |(_, v)| *v)
+    };
+    let lo_db = get("Lo gain", d.lo_db);
+    let mid_db = get("Mid gain", d.mid_db);
+    let hi_db = get("Hi gain", d.hi_db);
+    Some(EqParams {
+        // Pas de port de bypass : les trois gains a 0 dB SONT l'etat coupe (cf.
+        // `set_eq`). Meme tolerance que le compresseur sur son ratio.
+        enabled: lo_db.abs() > 0.01 || mid_db.abs() > 0.01 || hi_db.abs() > 0.01,
+        lo_db,
+        mid_db,
+        hi_db,
     })
 }
 
+/// L'id courant d'un noeud, par son `node.name`. Les ids changent a chaque
+/// (re)creation : pas de cache possible.
 #[cfg(test)]
 #[path = "../tests/fx/control.rs"]
 mod tests;

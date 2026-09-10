@@ -10,6 +10,8 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use slint::{Model, VecModel};
+
 use super::App;
 use crate::audio;
 
@@ -70,15 +72,21 @@ pub(super) fn start(app: &Rc<App>) {
 
 impl App {
     /// La racine carree etale le bas de l'echelle ; la descente est lissee a 15 %
-    /// par image, la montee reste immediate.
+    /// par image, la montee reste immediate. Gauche et droite independamment —
+    /// egaux pour une source mono (le meme canal duplique, cf. `meter_channel`),
+    /// distincts seulement en mode stereo (bouton ST).
     fn update_levels(&self) {
-        use slint::Model;
-        let (strips, levels) = (&self.models.strips, &self.models.levels);
+        let strips = &self.models.strips;
         for i in 0..strips.row_count() {
             let Some(s) = strips.row_data(i) else { continue };
-            let now = self.engine.level(s.id as u32).sqrt();
-            let prev = levels.row_data(i).unwrap_or(0.0);
-            levels.set_row_data(i, if now >= prev { now } else { prev * 0.85 });
+            let (l, r) = self.engine.level(s.id as u32);
+            smooth(&self.models.levels, i, l.sqrt());
+            smooth(&self.models.levels_r, i, r.sqrt());
         }
     }
+}
+
+fn smooth(model: &Rc<VecModel<f32>>, i: usize, now: f32) {
+    let prev = model.row_data(i).unwrap_or(0.0);
+    model.set_row_data(i, if now >= prev { now } else { prev * 0.85 });
 }

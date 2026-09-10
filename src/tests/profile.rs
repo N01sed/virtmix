@@ -21,10 +21,15 @@ fn strip(node: &str, is_source: bool) -> Strip {
         volume: 0.8,
         muted: false,
         channel: 0,
+        pan: 0,
+        stereo: false,
+        pos_l: -1.0,
+        pos_r: 1.0,
         outputs: vec![false; MAX_OUTPUTS],
         mics: vec![false; MAX_MICS],
         gate: None,
         comp: None,
+        eq: None,
     }
 }
 
@@ -81,14 +86,25 @@ fn comp() -> CompParams {
     }
 }
 
+fn eq() -> EqParams {
+    EqParams {
+        enabled: true,
+        lo_db: -3.0,
+        mid_db: 1.5,
+        hi_db: 4.0,
+    }
+}
+
 #[test]
 fn aller_retour_complet() {
     // Tout ce que le pupitre porte doit revenir a l'identique : c'est la promesse
     // du fichier partageable.
     let mut micro = routed("alsa_input.usb", true, &["A1", "B1"]);
     micro.channel = 3;
+    micro.pan = -1;
     micro.gate = Some(gate());
     micro.comp = Some(comp());
+    micro.eq = Some(eq());
     let p = profile(&[bus("sink.musique")], &[routed("sink.musique", false, &["A2"]), micro]);
 
     let relu = parse(&to_json(&p)).unwrap();
@@ -160,9 +176,68 @@ fn les_effets_ne_s_ecrivent_que_sur_une_entree() {
     let mut faux = strip("sink.jeux", false);
     faux.gate = Some(gate());
     faux.comp = Some(comp());
+    faux.eq = Some(eq());
     let relu = parse(&to_json(&profile(&[], &[faux]))).unwrap();
     assert!(relu.strips[0].gate.is_none());
     assert!(relu.strips[0].comp.is_none());
+    assert!(relu.strips[0].eq.is_none());
+}
+
+#[test]
+fn le_panoramique_centre_ne_s_ecrit_pas() {
+    // C'est le defaut, et la grande majorite des tranches n'en ont pas besoin :
+    // l'omettre garde le fichier lisible pour qui ne s'en sert jamais.
+    let s = strip("micro", true);
+    let texte = to_json(&profile(&[], &[s]));
+    assert!(!texte.contains("\"pan\""), "{texte}");
+}
+
+#[test]
+fn un_profil_d_avant_le_panoramique_se_relit_centre() {
+    let p = parse(r#"{"strips":[{"node":"micro","source":true,"channel":2}]}"#).unwrap();
+    assert_eq!(p.strips[0].pan, 0);
+}
+
+#[test]
+fn le_mode_stereo_fait_l_aller_retour_et_s_omet_si_faux() {
+    let mut avec = strip("micro", true);
+    avec.stereo = true;
+    avec.pos_l = -0.5;
+    avec.pos_r = 0.75;
+    let texte = to_json(&profile(&[], &[avec.clone()]));
+    assert!(texte.contains("\"stereo\": true"), "{texte}");
+    let relu = parse(&texte).unwrap().strips[0].clone();
+    assert!(relu.stereo);
+    assert_eq!(relu.pos_l, -0.5);
+    assert_eq!(relu.pos_r, 0.75);
+
+    let sans = strip("micro2", true);
+    let texte2 = to_json(&profile(&[], &[sans]));
+    assert!(!texte2.contains("\"stereo\""), "{texte2}");
+    assert!(!texte2.contains("\"posL\""), "{texte2}");
+}
+
+#[test]
+fn un_profil_d_avant_le_positionnement_stereo_se_relit_gauche_droite() {
+    // Sans "posL"/"posR", -1/+1 : l'ancien panoramique dur "gauche a gauche,
+    // droite a droite" reste le defaut si `stereo` a ete pose a la main.
+    let p = parse(r#"{"strips":[{"node":"micro","source":true,"stereo":true}]}"#).unwrap();
+    assert_eq!(p.strips[0].pos_l, -1.0);
+    assert_eq!(p.strips[0].pos_r, 1.0);
+}
+
+#[test]
+fn un_profil_d_avant_l_eq_se_relit() {
+    // La section `eq` est absente des fichiers ecrits avant elle : elle vaut "pas
+    // d'eq", et le reste de la chaine reste intact.
+    let p = parse(
+        r#"{"strips":[{"node":"micro","source":true,
+             "gate":{"enabled":true,"threshold":-38},
+             "comp":{"enabled":true,"ratio":4}}]}"#,
+    )
+    .unwrap();
+    assert!(p.strips[0].eq.is_none());
+    assert!(p.strips[0].comp.is_some_and(|c| c.enabled));
 }
 
 #[test]

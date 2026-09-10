@@ -14,8 +14,11 @@ pub enum Status {
     UpToDate,
     /// Le nombre est ce qui rend le message credible.
     Available(u32),
-    /// Installation depuis un paquet, depot efface, ou copie sans `.git` : la mise
-    /// a jour se fera a la main.
+    /// Installe par apt : c'est le gestionnaire de paquets qui met a jour, et lui
+    /// seul — recompiler par-dessus poserait un second binaire dans `~/.local/bin`
+    /// qui masquerait ou serait masque par celui du paquet, selon le PATH.
+    Packaged,
+    /// Depot efface, ou copie sans `.git` : la mise a jour se fera a la main.
     NoSource,
     /// Le texte est destine a l'ecran.
     Failed(String),
@@ -27,6 +30,7 @@ impl Status {
             Status::UpToDate => "up to date".to_string(),
             Status::Available(1) => "1 update available".to_string(),
             Status::Available(n) => format!("{n} updates available"),
+            Status::Packaged => "installed by apt — sudo apt upgrade virtmix".to_string(),
             Status::NoSource => "sources not found — update by hand".to_string(),
             Status::Failed(e) => format!("check failed: {e}"),
         }
@@ -44,6 +48,17 @@ fn marker() -> Option<PathBuf> {
         _ => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
     };
     Some(dir.join("virtmix").join("source"))
+}
+
+/// Vrai quand VirtMix tourne depuis un paquet du systeme.
+///
+/// Le prefixe suffit et ne demande aucun sous-processus : `/usr` n'appartient qu'au
+/// gestionnaire de paquets. Aucune des autres facons de lancer VirtMix n'y pose
+/// quoi que ce soit — l'installeur par les sources vise `~/.local/bin`, et cargo
+/// `target/`. Le marqueur `source` n'est meme pas consulte : il peut survivre a une
+/// installation par apt faite plus tard, et c'est alors le paquet qui fait foi.
+fn packaged(exe: &Path) -> bool {
+    exe.starts_with("/usr")
 }
 
 /// Le marqueur d'abord ; a defaut, le depot qui contient l'executable courant —
@@ -67,6 +82,9 @@ fn is_repo(dir: &Path) -> bool {
 
 /// Bloquant (reseau) : a appeler depuis un thread.
 pub fn check() -> Status {
+    if std::env::current_exe().is_ok_and(|exe| packaged(&exe)) {
+        return Status::Packaged;
+    }
     let Some(dir) = source_dir() else {
         return Status::NoSource;
     };
@@ -101,6 +119,9 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
 /// Volontairement PAS en silence : la compilation dure, elle parle, et elle peut
 /// echouer sur un depot modifie localement.
 pub fn apply() -> String {
+    if std::env::current_exe().is_ok_and(|exe| packaged(&exe)) {
+        return Status::Packaged.message();
+    }
     let Some(dir) = source_dir() else {
         return Status::NoSource.message();
     };

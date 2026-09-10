@@ -596,6 +596,113 @@ export component GateRow inherits Rectangle {
     }
 }
 
+// ------------------------------------------------------------------- Pad XY
+//
+// Un point, deux axes : X = tilt (chaud ↔ brillant), Y = presence (fin ↔ plein).
+// Le geste remplace trois sliders — c'est le point du pad, voir eq-matriciel dans
+// le coffre. `moved` doit etre coalesce cote Rust (~25 Hz) : chaque appel spawn un
+// `pw-cli`, le brut de la souris le saturerait.
+export component XyPad inherits Rectangle {
+    in-out property <float> tilt: 0; // X, -1..1
+    in-out property <float> presence: 0; // Y, -1..1
+    in property <color> accent: Palette.amber;
+    in property <bool> enabled: true;
+    callback moved();
+    callback released();
+
+    height: 200px;
+    background: Palette.bg;
+    border-width: 1px;
+    border-color: Palette.border;
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    function set-from(px: length, py: length) {
+        root.tilt = clamp((px / root.width) * 2 - 1, -1.0, 1.0);
+        // Y ecran croit vers le bas ; presence "pleine" est en haut du pad.
+        root.presence = clamp(1 - (py / root.height) * 2, -1.0, 1.0);
+    }
+
+    // Croisillon central : la ou tilt = presence = 0, le neutre du plugin.
+    Rectangle {
+        x: parent.width / 2 - 1px;
+        width: 2px;
+        height: parent.height;
+        background: Palette.hairline;
+    }
+    Rectangle {
+        y: parent.height / 2 - 1px;
+        height: 2px;
+        width: parent.width;
+        background: Palette.hairline;
+    }
+
+    Text {
+        x: 6px;
+        y: 4px;
+        text: "PLEIN";
+        color: Palette.text-off;
+        font-size: Type.micro;
+        letter-spacing: Type.body-ls;
+    }
+    Text {
+        x: 6px;
+        y: parent.height - self.height - 4px;
+        text: "FIN";
+        color: Palette.text-off;
+        font-size: Type.micro;
+        letter-spacing: Type.body-ls;
+    }
+    Text {
+        x: 6px;
+        y: parent.height / 2 - self.height / 2;
+        text: "CHAUD";
+        color: Palette.text-off;
+        font-size: Type.micro;
+        letter-spacing: Type.body-ls;
+    }
+    Text {
+        x: parent.width - self.width - 6px;
+        y: parent.height / 2 - self.height / 2;
+        text: "BRILLANT";
+        color: Palette.text-off;
+        font-size: Type.micro;
+        letter-spacing: Type.body-ls;
+    }
+
+    dot := Rectangle {
+        width: 14px;
+        height: 14px;
+        x: (root.width - self.width) * (root.tilt + 1) / 2;
+        y: (root.height - self.height) * (1 - (root.presence + 1) / 2);
+        background: root.accent;
+        border-width: 2px;
+        border-color: #ffffff;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        moved => {
+            root.set-from(self.mouse-x, self.mouse-y);
+            root.moved();
+        }
+        double-clicked => {
+            root.tilt = 0;
+            root.presence = 0;
+            root.moved();
+            root.released();
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.set-from(self.mouse-x, self.mouse-y);
+                root.moved();
+            }
+            if (e.kind == PointerEventKind.up) {
+                root.released();
+            }
+        }
+    }
+}
+
 // Carte du volet ⚙ : plaque de nom en tete, contenu dessous.
 export component SettingsCard inherits Rectangle {
     in property <string> title;

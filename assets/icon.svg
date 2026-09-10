@@ -1,33 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1c1d20"/>
-      <stop offset="1" stop-color="#0a0b0d"/>
-    </linearGradient>
-  </defs>
-  <!-- fond rack -->
-  <rect x="6" y="6" width="244" height="244" rx="46" fill="url(#bg)" stroke="#35383e" stroke-width="2"/>
-  <!-- rails -->
-  <g stroke="#07080a" stroke-width="14" stroke-linecap="round">
-    <line x1="58"  y1="58" x2="58"  y2="210"/>
-    <line x1="128" y1="58" x2="128" y2="210"/>
-    <line x1="198" y1="58" x2="198" y2="210"/>
-  </g>
-  <!-- portions colorees (du cap vers le bas) -->
-  <g stroke-width="14" stroke-linecap="round">
-    <line x1="58"  y1="164" x2="58"  y2="210" stroke="#c97a1a"/>
-    <line x1="128" y1="116" x2="128" y2="210" stroke="#2f8f4e"/>
-    <line x1="198" y1="140" x2="198" y2="210" stroke="#2f7fb8"/>
-  </g>
-  <!-- poignees (caps) -->
-  <g>
-    <rect x="38"  y="155" width="40" height="18" rx="5" fill="#e7e9ec"/>
-    <rect x="108" y="107" width="40" height="18" rx="5" fill="#e7e9ec"/>
-    <rect x="178" y="131" width="40" height="18" rx="5" fill="#e7e9ec"/>
-    <g fill="#82878e">
-      <rect x="44"  y="163" width="28" height="2"/>
-      <rect x="114" y="115" width="28" height="2"/>
-      <rect x="184" y="139" width="28" height="2"/>
-    </g>
-  </g>
+  <!-- Meme dessin que le favicon de la vitrine (virtmix-vitrine/public/favicon.svg,
+       repris sans plaque noire dans src/components/Logo.tsx) : quatre metres au
+       repos, un tenant un pic ambre, mis a l'echelle 8x (32px -> 256px). -->
+  <rect width="256" height="256" rx="44" fill="#000000"/>
+  <rect x="40"  y="128" width="32" height="88"  fill="#2EE86C"/>
+  <rect x="96"  y="72"  width="32" height="144" fill="#2EE86C"/>
+  <rect x="152" y="40"  width="32" height="32"  fill="#FFB020"/>
+  <rect x="152" y="88"  width="32" height="128" fill="#2EE86C"/>
+  <rect x="208" y="160" width="8"  height="56"  fill="#2EE86C"/>
 </svg>

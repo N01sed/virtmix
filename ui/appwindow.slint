@@ -79,6 +79,9 @@ export component AppWindow inherits Window {
 
     in property <[Strip]> strips;
     in property <[float]> levels;
+    // Canal droit : egal a `levels` pour une source mono (meme canal duplique,
+    // cf. `audio::meter_channel`), distinct seulement en mode stereo (bouton ST).
+    in property <[float]> levels-r;
     // Nombre de tranches de la section SOURCES (entrees materielles, puis
     // applications). La rangee etant triee par nature, tout ce qui suit appartient a
     // la seconde section : c'est le seul chiffre dont l'ecran a besoin pour poser le
@@ -92,6 +95,7 @@ export component AppWindow inherits Window {
     // reste cliquable sans effet.
     in property <string> warning;             // vide = rien a signaler
     in property <bool> fx-available: true;
+    in property <bool> recording-available: true;
     in property <bool> bus-available: true;
     in property <bool> engine-tunable: true;
     // true = le coeur natif ne repond plus (PipeWire arrete en cours de route).
@@ -174,6 +178,10 @@ export component AppWindow inherits Window {
     // Sorties : (emplacement, node-name, is-source, on)
     callback route-to-output(int, string, bool, bool);
     callback set-mic-channel(string, int);  // choisir le canal d'un micro : node-name, index
+    callback set-record(string, bool);      // demarrer/arreter l'enregistrement : node-name, actif ?
+    callback set-mic-pan(string, int);      // panoramique dur : node-name, -1/0/1
+    callback set-mic-stereo(string, bool);  // vraie paire stereo : node-name, actif ?
+    callback set-mic-pos(string, float, float); // position continue : node-name, pos-l, pos-r
     callback open-gate(string, string); // ouvre le tiroir FX : node-name, nom affiche
 
     // ---- Chaine d'effets (tiroir FX) ----
@@ -210,8 +218,18 @@ export component AppWindow inherits Window {
     in-out property <float> comp-knee: 3;
     in-out property <float> comp-makeup: 6;
     in-out property <bool> confirm-remove: false;
+    in-out property <bool> eq-enabled;
+    in-out property <float> eq-tilt: 0;
+    in-out property <float> eq-presence: 0;
+    in property <float> eq-tilt-boost: 6;
+    in property <float> eq-tilt-cut: 18;
+    in property <float> eq-presence-boost: 6;
+    in property <float> eq-presence-cut: 15;
     callback gate-changed();
     callback comp-changed();
+    callback eq-changed();
+    callback eq-pad-moved();
+    callback eq-pad-released();
     callback gate-remove();
     callback create-bus(string);
     callback remove-bus(string);
@@ -951,9 +969,11 @@ export component AppWindow inherits Window {
                                 StripView {
                                 strip: strip;
                                 level: root.levels[idx];
+                                level-r: root.levels-r[idx];
                                 output-slots: root.output-slots;
                                 mic-slots: root.mic-slots;
                                 fx-available: root.fx-available;
+                                recording-available: root.recording-available;
                                 volume-changed(v) => { root.volume-changed(strip.id, v); }
                                 mute-toggled(m) => { root.mute-toggled(strip.id, m); }
                                 route-to-output(slot, on) => { root.route-to-output(slot, strip.node-name, strip.is-source, on); }
@@ -965,6 +985,10 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 set-mic-channel(ch) => { root.set-mic-channel(strip.node-name, ch); }
+                                record-toggled(on) => { root.set-record(strip.node-name, on); }
+                                set-mic-pan(pan) => { root.set-mic-pan(strip.node-name, pan); }
+                                set-mic-stereo(on) => { root.set-mic-stereo(strip.node-name, on); }
+                                set-mic-pos(l, r) => { root.set-mic-pos(strip.node-name, l, r); }
                                 open-gate() => {
                                     root.fx-open = true;
                                     root.open-gate(strip.node-name, strip.name);
@@ -1008,8 +1032,18 @@ export component AppWindow inherits Window {
             comp-knee <=> root.comp-knee;
             comp-makeup <=> root.comp-makeup;
             confirm-remove <=> root.confirm-remove;
+            eq-enabled <=> root.eq-enabled;
+            eq-tilt <=> root.eq-tilt;
+            eq-presence <=> root.eq-presence;
+            eq-tilt-boost: root.eq-tilt-boost;
+            eq-tilt-cut: root.eq-tilt-cut;
+            eq-presence-boost: root.eq-presence-boost;
+            eq-presence-cut: root.eq-presence-cut;
             gate-changed() => { root.gate-changed(); }
             comp-changed() => { root.comp-changed(); }
+            eq-changed() => { root.eq-changed(); }
+            eq-pad-moved() => { root.eq-pad-moved(); }
+            eq-pad-released() => { root.eq-pad-released(); }
             gate-remove() => { root.gate-remove(); }
             close-requested() => { root.fx-open = false; }
         }

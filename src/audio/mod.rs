@@ -19,6 +19,7 @@ pub mod devices;
 pub mod engine;
 pub mod links;
 pub mod loopback;
+pub mod recorder;
 pub mod settings;
 pub mod volume;
 pub mod vmic;
@@ -31,12 +32,14 @@ pub use links::{
     set_link, source_channel_count,
 };
 pub use loopback::{create_bus, create_bus_as, owned_buses, remove_bus};
+pub use recorder::{start_recording, stop_recording};
 pub use settings::{
     effective_quantum, effective_rate, forced_quantum, forced_rate, restart_engine, restart_full,
     set_quantum, set_rate,
 };
 pub use volume::{get_volume, set_mute, set_volume};
 
-// Reutilises par `fx.rs`, qui cable lui-meme les ports du filter-chain.
-pub(crate) use links::node_ports;
+// Reutilises par `fx.rs` et `panmix.rs`, qui cablent eux-memes les ports de
+// leur filter-chain et pilotent son noeud vivant par `pw-cli`.
+pub(crate) use links::{find_node_id, node_ports, stereo_sources};
 pub(crate) use loopback::slugify;

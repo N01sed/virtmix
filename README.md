@@ -13,16 +13,29 @@ en dehors. La fenêtre se dimensionne sur la rangée : sa largeur, c'est le nomb
 tranches, et brancher un périphérique l'élargit toute seule.
 
 Chaque tranche porte son fader, son mute, ses envois vers les sorties **A1..A5** et
-vers le micro virtuel (**B**). Les envois sont indépendants : une même tranche peut
-sortir en même temps sur l'interface audio, sur un casque Bluetooth et dans Discord.
-Les entrées ont en plus un sélecteur de canal — utile sur une carte multicanal, le
-VU-mètre montre toujours le canal envoyé — et une **chaîne d'effets** (bouton **FX**) :
-un **noise gate** puis un **compresseur**, dans cet ordre — le gate coupe le silence,
-le compresseur nivelle ce qui reste. Les deux viennent de `swh-plugins`, déjà requis,
-et se règlent en direct sans coupure.
+vers le micro virtuel (**B**), et un bouton **REC** qui l'enregistre — seule, dans
+son propre fichier `.wav`, indépendamment des autres. Ce qui s'enregistre est
+exactement ce que le VU-mètre montre déjà : le canal choisi pour une entrée, le
+monitor pour un bus ou une sortie. Les fichiers atterrissent dans `~/Music/VirtMix/`,
+nommés d'après la tranche et l'heure de départ. Les envois sont indépendants : une
+même tranche peut sortir en même temps sur l'interface audio, sur un casque
+Bluetooth et dans Discord. Les entrées ont en plus un sélecteur de canal — utile
+sur une carte multicanal, le VU-mètre montre toujours le canal envoyé — et un
+**panoramique dur** (G/C/D) : où le signal atterrit dans le champ stéréo d'une
+destination, utile pour composer une image stéréo sur le micro virtuel (un micro
+à gauche, un autre à droite) plutôt que les entendre tous centrés. Sur une source
+qui expose une vraie paire de canaux (ligne stéréo, micros XY), le bouton **ST**
+capte les deux ensemble au lieu d'un seul, et chacun se place ensuite sur son
+propre curseur continu (-1 gauche à +1 droite) — incompatible avec la chaîne
+d'effets, qui reste mono. Puis une **chaîne d'effets** (bouton **FX**) : un
+**noise gate**, un **compresseur** puis un **EQ 3 bandes**, dans cet ordre — le
+gate coupe le silence, le compresseur nivelle ce qui reste, l'EQ façonne la
+tonalité. L'EQ se pilote d'un geste par un pad XY (tilt chaud/brillant, presence
+fin/plein) plutôt que par trois sliders. Les trois viennent de `swh-plugins`,
+déjà requis, et se règlent en direct sans coupure.
 
 Une sortie, elle, n'a pas d'envois : elle **est** la destination. Sa tranche montre
-son fader et son mute, rien d'autre.
+son fader, son mute et son bouton REC, rien d'autre.
 
 - **⚙** — tout ce qui se règle : les sorties A1..A5, les entrées IN 1..3,
   l'échantillonnage, la taille de buffer, l'export/import de la configuration, la
@@ -69,9 +82,9 @@ Le tableau est là pour les autres distributions, et pour savoir ce qu'on instal
 |---|---|---|---|
 | le serveur audio | `pipewire` `wireplumber` | `pipewire` `wireplumber` | `pipewire` `wireplumber` |
 | `pactl` | `pulseaudio-utils` | `pulseaudio-utils` | `libpulse` |
-| `pw-link`, `pw-cli`, `pw-loopback`, `pw-metadata` | `pipewire-bin` | `pipewire-utils` | `pipewire` |
+| `pw-link`, `pw-cli`, `pw-loopback`, `pw-metadata`, `pw-record` | `pipewire-bin` | `pipewire-utils` | `pipewire` |
 | `wpctl` | `wireplumber` | `wireplumber` | `wireplumber` |
-| les effets micro (`gate_1410.so`, `sc4m_1916.so`) | `swh-plugins` | `swh-plugins` | `swh-plugins` |
+| les effets micro (`gate_1410.so`, `sc4m_1916.so`, `dj_eq_1901.so`) | `swh-plugins` | `swh-plugins` | `swh-plugins` |
 | **compiler** | `cargo` `build-essential` `pkg-config` `libpipewire-0.3-dev` `libclang-dev` `libfontconfig-dev` `libfreetype-dev` | `cargo` `gcc` `pkgconf-pkg-config` `pipewire-devel` `clang-devel` `fontconfig-devel` `freetype-devel` | `rust` `base-devel` `pipewire` `clang` `fontconfig` `freetype2` |
 
 Seuls les effets micro sont facultatifs : sans eux tout fonctionne, et le bouton **FX**
@@ -83,6 +96,30 @@ active si besoin (voir ci-dessous). Rien d'autre : pas de groupe à rejoindre, p
 le PipeWire de ta session.
 
 ## Installation
+
+### Depuis le dépôt APT
+
+**Deux commandes, et les mises à jour suivent.** Le paquet est construit sur Debian 12 :
+il s'installe de bookworm à trixie, et sur Ubuntu 24.04 et suivantes.
+
+```sh
+curl -fsSL https://n01sed.github.io/virtmix-site/virtmix.asc \
+  | sudo tee /usr/share/keyrings/virtmix.asc > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/virtmix.asc] https://n01sed.github.io/virtmix-site/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/virtmix.list
+sudo apt update && sudo apt install virtmix
+```
+
+Le dépôt est **signé** : sans la clé, `apt` refuse l'index et ne télécharge rien. La clé
+publique et l'index sont servis par le site du projet ; les paquets, eux, viennent des
+releases de ce dépôt.
+
+Ce que le paquet ne fait pas : il n'active pas `filter-chain.service` — unité
+**utilisateur**, qu'un `postinst` exécuté en root ne saurait pour qui activer — et il ne
+pose ni raccourci sur le bureau ni lancement automatique. VirtMix dit au démarrage ce
+qui manque.
+
+### Depuis les sources
 
 **Trois commandes, une seule à retenir.** Le script fait tout le reste : vérifier,
 installer les prérequis manquants, compiler, installer.
@@ -132,6 +169,25 @@ distributions sont parfois en retard —, prends la chaîne officielle
 La désinstallation ne touche pas aux réglages (voir ci-dessous) ; elle le rappelle
 et donne les commandes pour les effacer aussi.
 
+### Construire un paquet Debian
+
+```sh
+cargo install cargo-deb --locked
+./assets/paquet.sh              # target/debian/virtmix_<version>_amd64.deb
+```
+
+Le paquet est l'équivalent système de ce que fait l'installeur dans le dossier de
+l'utilisateur : le binaire dans `/usr/bin`, les icônes dans le thème `hicolor` du
+système, l'entrée de menu dans `/usr/share/applications`. Il ne pose ni raccourci sur
+le bureau ni lancement automatique — ce sont des choix de session, pas d'installation
+— et il n'active pas `filter-chain.service`, une unité **utilisateur** qu'un
+`postinst` exécuté en root ne saurait pour qui activer.
+
+**La machine qui compile fixe la compatibilité du paquet.** La version de la glibc
+avec laquelle le binaire est lié devient son plancher : construit sur une
+distribution récente, il refuse de s'installer sur une plus ancienne. Le paquet
+publié est donc construit dans un conteneur `debian:12`.
+
 ### Mettre à jour
 
 Le pied du panneau **⚙** porte la version et un bouton **VÉRIFIER LES MISES À JOUR**.
@@ -149,6 +205,11 @@ nouvelle est nommée, avec la commande qui l'installe.
 
 L'installeur note le dépôt d'où tu as compilé dans `~/.config/virtmix/source` : sans
 ça, le binaire installé n'aurait aucun moyen de retrouver ses sources.
+
+**Installé depuis un paquet, VirtMix ne se met pas à jour lui-même** : le bouton
+renvoie vers `apt`, à qui appartient le binaire. Recompiler par-dessus poserait un
+second exécutable dans `~/.local/bin`, et lequel des deux démarre dépendrait alors de
+l'ordre du `PATH`.
 
 ## Configuration
 

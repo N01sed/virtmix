@@ -7,7 +7,7 @@
 use serde_json::{json, Value};
 
 use crate::config::{self, MAX_MICS, MAX_OUTPUTS};
-use crate::fx::{CompParams, GateParams};
+use crate::fx::{CompParams, EqParams, GateParams};
 
 use super::{AppRoute, Bus, Engine, Profile, Strip, VERSION};
 
@@ -113,11 +113,25 @@ fn strip_json(s: &Strip) -> Value {
     // Sur un bus, ces champs feraient croire a un reglage la ou il n'y en a pas.
     if s.is_source {
         o["channel"] = json!(s.channel);
+        // Omis si centre : c'est le defaut, et la grande majorite des profils
+        // n'en ont pas besoin — un fichier ecrit avant le panoramique se relit
+        // donc sans rien perdre (`pan` absent = 0 = centre, cf. `parse_strip`).
+        if s.pan != 0 {
+            o["pan"] = json!(s.pan);
+        }
+        if s.stereo {
+            o["stereo"] = json!(true);
+            o["posL"] = json!(s.pos_l);
+            o["posR"] = json!(s.pos_r);
+        }
         if let Some(g) = &s.gate {
             o["gate"] = gate_json(g);
         }
         if let Some(c) = &s.comp {
             o["comp"] = comp_json(c);
+        }
+        if let Some(e) = &s.eq {
+            o["eq"] = eq_json(e);
         }
     }
     o
@@ -138,10 +152,15 @@ fn parse_strip(v: &Value) -> Option<Strip> {
             .map_or(1.0, |x| (x as f32).clamp(0.0, 1.5)),
         muted: v.get("muted").and_then(Value::as_bool).unwrap_or(false),
         channel: v.get("channel").and_then(Value::as_i64).unwrap_or(0).max(0) as i32,
+        pan: v.get("pan").and_then(Value::as_i64).unwrap_or(0).clamp(-1, 1) as i32,
+        stereo: v.get("stereo").and_then(Value::as_bool).unwrap_or(false),
+        pos_l: v.get("posL").and_then(Value::as_f64).map_or(-1.0, |x| x as f32).clamp(-1.0, 1.0),
+        pos_r: v.get("posR").and_then(Value::as_f64).map_or(1.0, |x| x as f32).clamp(-1.0, 1.0),
         outputs,
         mics,
         gate: v.get("gate").map(parse_gate),
         comp: v.get("comp").map(parse_comp),
+        eq: v.get("eq").map(parse_eq),
     })
 }
 
@@ -225,6 +244,30 @@ fn parse_comp(v: &Value) -> CompParams {
         release_ms: f("release", d.release_ms),
         knee_db: f("knee", d.knee_db),
         makeup_db: f("makeup", d.makeup_db),
+    }
+}
+
+fn eq_json(e: &EqParams) -> Value {
+    json!({
+        "enabled": e.enabled,
+        "lo": e.lo_db,
+        "mid": e.mid_db,
+        "hi": e.hi_db,
+    })
+}
+
+fn parse_eq(v: &Value) -> EqParams {
+    let d = EqParams::default();
+    let f = |k: &str, defaut: f32| {
+        v.get(k)
+            .and_then(Value::as_f64)
+            .map_or(defaut, |x| x as f32)
+    };
+    EqParams {
+        enabled: v.get("enabled").and_then(Value::as_bool).unwrap_or(d.enabled),
+        lo_db: f("lo", d.lo_db),
+        mid_db: f("mid", d.mid_db),
+        hi_db: f("hi", d.hi_db),
     }
 }
 

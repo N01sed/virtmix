@@ -52,9 +52,10 @@ impl App {
         // posent un canal : demarrage, profil, apparition d'un peripherique. Sans
         // effet quand le lien est deja au bon endroit.
         for s in strips.iter().filter(|s| s.is_source) {
-            audio::meter_channel(&s.node_name, s.id as u32, s.mic_channel);
+            audio::meter_channel(&s.node_name, s.id as u32, s.mic_channel, s.mic_stereo);
         }
         self.models.levels.set_vec(vec![0.0f32; strips.len()]);
+        self.models.levels_r.set_vec(vec![0.0f32; strips.len()]);
         self.models.strips.set_vec(strips);
 
         // Colonnes = les bus.
@@ -103,10 +104,12 @@ impl App {
             .unwrap_or_else(|| audio::get_volume(n.id));
         let sends = routing::active_sends(&n.name, n.is_source, links, slots);
         // Un effet regle lors d'une session precedente : relire plutot que de le
-        // montrer eteint. Le bouton s'allume des qu'UN des deux tourne.
+        // montrer eteint. Le bouton s'allume des qu'UN des trois tourne.
         let fx_active = n.is_source
             && crate::fx::is_created(&n.name)
-            && (self.gate_params_of(&n.name).enabled || self.comp_params_of(&n.name).enabled);
+            && (self.gate_params_of(&n.name).enabled
+                || self.comp_params_of(&n.name).enabled
+                || self.eq_params_of(&n.name).enabled);
         // Canal memorise, borne au nombre disponible.
         let (mic_channels, mic_channel) = if n.is_source {
             let count = audio::source_channel_count(&n.name);
@@ -114,6 +117,15 @@ impl App {
             (count, chosen)
         } else {
             (0, 0)
+        };
+        let mic_pan = if n.is_source { self.chosen_pan(&n.name) } else { 0 };
+        // Meme principe que `fx_active` pour le gate : la chaine survit sur
+        // disque, sa presence fait foi — pas de cache pour le booleen lui-meme.
+        let mic_stereo = n.is_source && crate::panmix::is_created(&n.name);
+        let (mic_pos_l, mic_pos_r) = if mic_stereo {
+            self.positions_of(&n.name)
+        } else {
+            (-1.0, 1.0)
         };
         Strip {
             id: n.id as i32,
@@ -142,8 +154,15 @@ impl App {
             present: true,
             mic_channels,
             mic_channel,
+            mic_pan,
+            mic_stereo,
+            mic_pos_l,
+            mic_pos_r,
             fx_active,
             removable: owned.contains_key(&n.name),
+            // Releve a chaque reconstruction plutot que suppose : une tranche
+            // absente puis revenue ne doit pas paraitre enregistrer pour rien.
+            recording: self.state.recordings.borrow().contains_key(&n.name),
         }
     }
 

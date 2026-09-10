@@ -10,14 +10,19 @@ use std::collections::HashSet;
 use crate::audio;
 use crate::config::Config;
 use crate::fx;
+use crate::panmix;
 
 /// D'ou part le signal d'un strip, et donc ou brancher ses liens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StripSource {
     /// Filter-chain cree : tout part de `fx.<micro>`.
     Gated { fx_node: String },
-    /// Micro sans gate : tout part du noeud brut, dont les ports `capture_*` sont
-    /// des sorties.
+    /// Matrice de positionnement stereo creee (bouton ST) : tout part de
+    /// `pan.<micro>`, deja un vrai flux stereo. Mutuellement exclusif avec
+    /// `Gated` — verifie cote UI, jamais les deux a la fois.
+    Positioned { pan_node: String },
+    /// Micro sans gate ni matrice : tout part du noeud brut, dont les ports
+    /// `capture_*` sont des sorties.
     Mic { node: String },
     /// Bus : tout part du noeud de lecture du loopback (`playback.<bus>`).
     Bus { node: String },
@@ -28,6 +33,7 @@ impl StripSource {
     pub fn output_point(&self) -> String {
         match self {
             StripSource::Gated { fx_node } => fx_node.clone(),
+            StripSource::Positioned { pan_node } => pan_node.clone(),
             // Par `monitor_src` : ce nom est celui que `create_bus` donne au
             // loopback, il ne doit exister qu'a un seul endroit.
             StripSource::Mic { node } => audio::monitor_src(node, true),
@@ -59,22 +65,33 @@ impl StripSource {
     }
 }
 
-/// Interroge le disque : un gate est considere cree si sa conf existe.
+/// Interroge le disque : un gate/une matrice sont consideres crees si leur conf
+/// existe.
 pub fn resolve(node_name: &str, is_source: bool) -> StripSource {
-    resolve_with(node_name, is_source, is_source && fx::is_created(node_name))
+    resolve_with(
+        node_name,
+        is_source,
+        is_source && fx::is_created(node_name),
+        is_source && panmix::is_created(node_name),
+    )
 }
 
-/// Variante sans I/O, pour les tests. `gated` est ignore pour un bus, qui n'a
-/// jamais de gate.
-fn resolve_with(node_name: &str, is_source: bool, gated: bool) -> StripSource {
-    match (is_source, gated) {
-        (true, true) => StripSource::Gated {
+/// Variante sans I/O, pour les tests. `gated`/`positioned` sont ignores pour un
+/// bus, qui n'a ni l'un ni l'autre. Priorite a `gated` si les deux sont vrais —
+/// un cas qui ne devrait jamais se produire (exclusion mutuelle cote UI), mais
+/// mieux vaut une priorite explicite qu'un etat indefini.
+fn resolve_with(node_name: &str, is_source: bool, gated: bool, positioned: bool) -> StripSource {
+    match (is_source, gated, positioned) {
+        (true, true, _) => StripSource::Gated {
             fx_node: fx::fx_node(node_name),
         },
-        (true, false) => StripSource::Mic {
+        (true, false, true) => StripSource::Positioned {
+            pan_node: panmix::pan_node(node_name),
+        },
+        (true, false, false) => StripSource::Mic {
             node: node_name.to_string(),
         },
-        (false, _) => StripSource::Bus {
+        (false, ..) => StripSource::Bus {
             node: node_name.to_string(),
         },
     }
@@ -128,9 +145,13 @@ pub fn active_sends(
     }
 }
 
-/// `channel` designe le canal du micro a envoyer, ignore pour un bus (deja stereo)
-/// et pour un micro gate (le canal a ete choisi a la capture du filter-chain).
-pub fn send_to_output(node_name: &str, is_source: bool, channel: i32, dst: &str, on: bool) {
+/// `channel` designe le canal du micro a envoyer, ignore pour un bus (deja
+/// stereo), pour un micro gate (le canal a ete choisi a la capture du
+/// filter-chain) et pour un micro positionne (`pan.<micro>` est deja un flux
+/// stereo complet). `pan` : panoramique DUR sur la destination stereo (-1
+/// gauche, 0 centre, 1 droite), sans objet dans ces deux derniers cas pour la
+/// meme raison.
+pub fn send_to_output(node_name: &str, is_source: bool, channel: i32, pan: i32, dst: &str, on: bool) {
     // Une tranche ne s'envoie jamais vers elle-meme. L'ecran l'interdit deja, mais
     // il n'est pas le seul chemin : changer de sortie et appliquer un profil passent
     // aussi par ici. Le garde-fou appartient a la seule fonction que TOUS les envois
@@ -139,44 +160,72 @@ pub fn send_to_output(node_name: &str, is_source: bool, channel: i32, dst: &str,
         return;
     }
     match resolve(node_name, is_source) {
-        StripSource::Gated { fx_node } => audio::route_fx_mono(&fx_node, dst, on),
-        _ => audio::route_to_output(node_name, is_source, channel, dst, on),
+        StripSource::Gated { fx_node } => audio::route_fx_mono(&fx_node, dst, pan, on),
+        // Deja un vrai flux stereo : un lien noeud a noeud suffit, PipeWire
+        // assortit lui-meme les canaux — meme raisonnement qu'un bus.
+        StripSource::Positioned { pan_node } => audio::set_link(&pan_node, dst, on),
+        _ => audio::route_to_output(node_name, is_source, channel, pan, dst, on),
     }
 }
 
-pub fn send_to_mic(node_name: &str, is_source: bool, channel: i32, dst: &str, on: bool) {
+pub fn send_to_mic(node_name: &str, is_source: bool, channel: i32, pan: i32, dst: &str, on: bool) {
     match resolve(node_name, is_source) {
-        StripSource::Gated { fx_node } => audio::route_fx_mono(&fx_node, dst, on),
-        StripSource::Mic { .. } => audio::route_mic_to_mic(node_name, channel, dst, on),
+        StripSource::Gated { fx_node } => audio::route_fx_mono(&fx_node, dst, pan, on),
+        StripSource::Positioned { pan_node } => audio::set_link(&pan_node, dst, on),
+        StripSource::Mic { .. } => audio::route_mic_to_mic(node_name, channel, pan, dst, on),
         StripSource::Bus { .. } => audio::route_bus_to_mic(node_name, dst, on),
     }
 }
 
-/// Avec gate : seule la capture bouge, les destinations pointent deja sur
-/// `fx.<micro>`. Sans gate : chaque envoi actif est coupe puis refait — d'ou le
-/// besoin d'`active`. Couper avec le NOUVEAU canal est sans risque, l'extinction
-/// coupant tout lien micro <-> destination.
-pub fn change_mic_channel(node_name: &str, channel: i32, active: ActiveSends, slots: &Config) {
-    if let StripSource::Gated { .. } = resolve(node_name, true) {
-        fx::relink_mic_channel(node_name, channel);
+/// Avec gate ou matrice de positionnement : seule la capture bouge, les
+/// destinations pointent deja sur `fx.<micro>`/`pan.<micro>` et n'ont pas besoin
+/// d'etre retouchees — le canal ne se choisit qu'a la capture. Sinon : chaque
+/// envoi actif est coupe puis refait avec le nouveau canal (panoramique courant
+/// inchange) — d'ou le besoin d'`active`.
+pub fn change_mic_channel(node_name: &str, channel: i32, pan: i32, active: ActiveSends, slots: &Config) {
+    match resolve(node_name, true) {
+        StripSource::Gated { .. } => fx::relink_mic_channel(node_name, channel),
+        StripSource::Positioned { .. } => panmix::relink_channel(node_name, channel),
+        _ => resend_mic(node_name, channel, pan, &active, slots),
+    }
+}
+
+/// Le pendant pour le panoramique — n'a PAS la meme prise selon la source. Un
+/// micro gate n'a rien a refaire cote capture (elle ignore le panoramique), mais
+/// ses envois DEPUIS `fx.<micro>` doivent l'etre : c'est la seule des deux
+/// operations qui les retouche pour un micro gate. Inaccessible pour un micro
+/// positionne : le bouton panoramique est masque cote UI tant que `stereo` est
+/// actif (`pan.<micro>` a son propre positionnement continu, `panmix::set_positions`).
+pub fn change_pan(node_name: &str, channel: i32, pan: i32, active: ActiveSends, slots: &Config) {
+    if let StripSource::Gated { fx_node } = resolve(node_name, true) {
+        let dests = slots.outputs.iter().enumerate().filter(|(i, _)| active.output(*i))
+            .chain(slots.mics.iter().enumerate().filter(|(i, _)| active.mic(*i)));
+        for (_, dst) in dests {
+            audio::route_fx_mono(&fx_node, dst, pan, false);
+            audio::route_fx_mono(&fx_node, dst, pan, true);
+        }
         return;
     }
+    resend_mic(node_name, channel, pan, &active, slots);
+}
+
+fn resend_mic(node_name: &str, channel: i32, pan: i32, active: &ActiveSends, slots: &Config) {
     for (i, dst) in slots.outputs.iter().enumerate() {
         if active.output(i) {
-            resend_output(node_name, channel, dst);
+            resend_output(node_name, channel, pan, dst);
         }
     }
     for (i, dst) in slots.mics.iter().enumerate() {
         if active.mic(i) {
-            audio::route_mic_to_mic(node_name, channel, dst, false);
-            audio::route_mic_to_mic(node_name, channel, dst, true);
+            audio::route_mic_to_mic(node_name, channel, pan, dst, false);
+            audio::route_mic_to_mic(node_name, channel, pan, dst, true);
         }
     }
 }
 
-fn resend_output(node_name: &str, channel: i32, dst: &str) {
-    audio::route_to_output(node_name, true, channel, dst, false);
-    audio::route_to_output(node_name, true, channel, dst, true);
+fn resend_output(node_name: &str, channel: i32, pan: i32, dst: &str) {
+    audio::route_to_output(node_name, true, channel, pan, dst, false);
+    audio::route_to_output(node_name, true, channel, pan, dst, true);
 }
 
 #[cfg(test)]

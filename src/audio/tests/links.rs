@@ -96,6 +96,78 @@ fn graph_links_ignore_un_identifiant_sans_noeud() {
     assert!(parse_graph_links(":out\n  |-> b:in_FL\n").is_empty());
 }
 
+// --------------------------------------------- stereo_pair
+
+#[test]
+fn stereo_pair_double_sur_deux_ports_au_centre() {
+    let dsts = vec!["b:in_FL".to_string(), "b:in_FR".to_string()];
+    assert_eq!(stereo_pair(&dsts, 0), &dsts[..]);
+}
+
+#[test]
+fn stereo_pair_ne_deborde_pas_sur_un_peripherique_a_plus_de_deux_ports() {
+    // Le cas reel : l'iD14 pro-output-0 a six ports AUX0..AUX5. Une tranche
+    // source qui l'envoie directement ne doit toucher que les deux premiers,
+    // pas se disperser sur les quatre autres.
+    let dsts: Vec<String> = (0..6).map(|i| format!("id14:playback_AUX{i}")).collect();
+    assert_eq!(stereo_pair(&dsts, 0), &dsts[..2]);
+}
+
+#[test]
+fn stereo_pair_garde_un_port_unique_tel_quel_quel_que_soit_le_panoramique() {
+    let dsts = vec!["mono:in".to_string()];
+    for pan in [-1, 0, 1] {
+        assert_eq!(stereo_pair(&dsts, pan), &dsts[..]);
+    }
+}
+
+#[test]
+fn stereo_pair_d_une_liste_vide_est_vide() {
+    let dsts: Vec<String> = Vec::new();
+    assert!(stereo_pair(&dsts, 0).is_empty());
+}
+
+#[test]
+fn le_panoramique_dur_isole_un_seul_cote() {
+    let dsts = vec!["b:in_FL".to_string(), "b:in_FR".to_string()];
+    assert_eq!(stereo_pair(&dsts, -1), &dsts[..1], "gauche");
+    assert_eq!(stereo_pair(&dsts, 1), &dsts[1..], "droite");
+    assert_eq!(stereo_pair(&dsts, 0), &dsts[..], "centre = les deux");
+}
+
+// ------------------------------------------------- stereo_sources
+
+#[test]
+fn stereo_sources_prend_le_canal_et_son_voisin() {
+    let srcs: Vec<String> = (0..4).map(|i| format!("id14:capture_AUX{i}")).collect();
+    let (gauche, droite) = stereo_sources(&srcs, 2).unwrap();
+    assert_eq!(gauche, "id14:capture_AUX2");
+    assert_eq!(droite, "id14:capture_AUX3");
+}
+
+#[test]
+fn stereo_sources_double_le_canal_sans_voisin() {
+    // Dernier port de la liste : pas de N+1, on redonne le meme port des deux
+    // cotes plutot que de laisser le canal droit muet.
+    let srcs: Vec<String> = (0..4).map(|i| format!("id14:capture_AUX{i}")).collect();
+    let (gauche, droite) = stereo_sources(&srcs, 3).unwrap();
+    assert_eq!(gauche, "id14:capture_AUX3");
+    assert_eq!(droite, "id14:capture_AUX3");
+}
+
+#[test]
+fn stereo_sources_replie_sur_le_premier_port_hors_bornes() {
+    let srcs = vec!["mono:out".to_string()];
+    let (gauche, droite) = stereo_sources(&srcs, 5).unwrap();
+    assert_eq!(gauche, "mono:out");
+    assert_eq!(droite, "mono:out");
+}
+
+#[test]
+fn stereo_sources_d_une_liste_vide_ne_donne_rien() {
+    assert!(stereo_sources(&[], 0).is_none());
+}
+
 // ------------------------------------------------- le VU suit le canal
 
 /// `pw-link -l` : chaque source en colonne 0, ses destinations indentees.

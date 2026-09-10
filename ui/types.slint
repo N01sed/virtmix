@@ -38,10 +38,24 @@ export struct Strip {
     mic-self: int,
     mic-channels: int,  // nb de canaux d'entree du micro (0 si pas un micro)
     mic-channel: int,   // canal du micro selectionne pour le retour / l'envoi
+    // Panoramique DUR choisi sur les destinations stereo : -1 gauche, 0 centre
+    // (defaut), 1 droite. Independant de mic-channels : meme un micro a un seul
+    // port se panoramique, c'est la destination qui a deux cotes, pas la source.
+    mic-pan: int,
+    // Matrice de positionnement stereo active (bouton ST) : capte channel et
+    // channel+1 ensemble, chacun place en continu (mic-pos-l/-r, -1..1) plutot
+    // que la source choisissant un seul port panoramique. Incompatible avec
+    // fx-active — cf. `fx.slint`.
+    mic-stereo: bool,
+    mic-pos-l: float,
+    mic-pos-r: float,
     fx-active: bool,    // true = un effet au moins est actif sur ce micro (gate ou compresseur)
     // true = bus lance par l'appli, donc qu'elle peut arreter. Les bus declares
     // dans la conf PipeWire de l'utilisateur ne le sont pas.
     removable: bool,
+    // Un `pw-record` tourne pour cette tranche : le bouton REC de la tranche
+    // reflete cet etat, il ne le porte pas lui-meme (survit a une reconstruction).
+    recording: bool,
 }
 
 // Un emplacement de sortie (A1, A2, A3...) : ce que le panneau ⚙ propose et ce que

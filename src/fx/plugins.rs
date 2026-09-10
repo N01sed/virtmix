@@ -9,6 +9,13 @@ pub const PLUGIN_FILE: &str = "gate_1410.so";
 /// et une sortie dans le vide dans nos chaines mono. Meme paquet que le gate.
 pub const COMP_PLUGIN_FILE: &str = "sc4m_1916.so";
 
+/// L'EQ 3 bandes, en version MONO. `dj_eq_1901.so` porte deux descripteurs LADSPA
+/// distincts (verifie par introspection du .so) : le label `dj_eq_mono` (id 1907)
+/// est celui a charger, `dj_eq` (id 1901, stereo) casserait le filter-chain — mauvais
+/// compte de ports. Meme paquet que le gate et le compresseur.
+pub const EQ_PLUGIN_FILE: &str = "dj_eq_1901.so";
+pub const EQ_PLUGIN_LABEL: &str = "dj_eq_mono";
+
 /// Ou chercher les plugins quand `$LADSPA_PATH` ne dit rien. Un seul chemin en dur
 /// serait faux sur la moitie des distributions (multiarch Debian, `/usr/lib64`).
 const LADSPA_DIRS: &[&str] = &[

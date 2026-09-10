@@ -36,8 +36,8 @@ pub(super) fn spawn_meter(
     node_id: u32,
     node_name: &str,
     is_source: bool,
-    cell: Arc<AtomicU32>,
-) -> Option<(pw::stream::Stream, pw::stream::StreamListener<Arc<AtomicU32>>)> {
+    cell: Arc<[AtomicU32; 2]>,
+) -> Option<(pw::stream::Stream, pw::stream::StreamListener<Arc<[AtomicU32; 2]>>)> {
     let mut props = pw::properties::properties! {
         "media.type" => "Audio",
         "media.category" => "Capture",
@@ -62,17 +62,23 @@ pub(super) fn spawn_meter(
             let Some(data) = datas.first_mut() else { return };
             let Some(bytes) = data.data() else { return };
 
-            let mut peak = 0f32;
+            // Entrelace : `meter_channel` cable toujours 2 ports sur ce flux
+            // (le meme canal duplique en mono, deux canaux distincts en
+            // stereo) — un echantillon sur deux est donc le canal gauche,
+            // l'autre le droit, quel que soit le cas.
+            let mut peak = [0f32; 2];
             let n = bytes.len() / 4;
             for i in 0..n {
                 let o = i * 4;
                 let s = f32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
                 let a = s.abs();
-                if a > peak {
-                    peak = a;
+                let c = i % 2;
+                if a > peak[c] {
+                    peak[c] = a;
                 }
             }
-            cell.store(peak.min(1.0).to_bits(), Ordering::Relaxed);
+            cell[0].store(peak[0].min(1.0).to_bits(), Ordering::Relaxed);
+            cell[1].store(peak[1].min(1.0).to_bits(), Ordering::Relaxed);
         })
         .register()
         .ok()?;

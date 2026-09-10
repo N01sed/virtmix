@@ -2,6 +2,7 @@
 //! l'etat courant (`graph_links`, qui alimente l'affichage des boutons A1/A2/MIC).
 
 use std::collections::HashSet;
+use std::process::Command;
 
 use super::cmd;
 
@@ -72,24 +73,27 @@ fn parse_node_ports(text: &str, node: &str) -> Vec<String> {
 }
 
 /// `channel` = canal du micro a envoyer, ignore pour un bus.
-pub fn route_to_output(node_name: &str, is_source: bool, channel: i32, dst_node: &str, on: bool) {
+pub fn route_to_output(node_name: &str, is_source: bool, channel: i32, pan: i32, dst_node: &str, on: bool) {
     if is_source {
-        link_mic_channel(node_name, channel, dst_node, on);
+        link_mic_channel(node_name, channel, pan, dst_node, on);
     } else {
-        // Bus : le loopback est deja stereo, un lien noeud a noeud suffit.
+        // Bus : le loopback est deja stereo, un lien noeud a noeud suffit. Pas de
+        // panoramique sur un bus : il est deja stereo, "centrer" n'a pas de sens.
         set_link(&monitor_src(node_name, false), dst_node, on);
     }
 }
 
-/// Un canal precis d'un micro vers un micro virtuel, centre (L+R).
-pub fn route_mic_to_mic(node_name: &str, channel: i32, dst_node: &str, on: bool) {
-    link_mic_channel(node_name, channel, dst_node, on);
+/// Un canal precis d'un micro vers un micro virtuel, panoramique par `pan`.
+pub fn route_mic_to_mic(node_name: &str, channel: i32, pan: i32, dst_node: &str, on: bool) {
+    link_mic_channel(node_name, channel, pan, dst_node, on);
 }
 
 /// Extinction = coupe TOUT lien micro <-> destination, ce qui nettoie les canaux
-/// residuels. Allumage = le port `channel` (repli sur le 1er), double sur toutes
-/// les entrees de la destination pour l'entendre centre.
-fn link_mic_channel(node_name: &str, channel: i32, dst_node: &str, on: bool) {
+/// residuels. Allumage = le port `channel` (repli sur le 1er), branche sur la
+/// PAIRE stereo de la destination selon `pan` : centre = les deux (comportement
+/// historique), gauche/droite = un seul cote — le panoramique DUR, pas de gain
+/// intermediaire, juste le choix du port.
+fn link_mic_channel(node_name: &str, channel: i32, pan: i32, dst_node: &str, on: bool) {
     if !on {
         set_link(node_name, dst_node, false);
         return;
@@ -99,8 +103,8 @@ fn link_mic_channel(node_name: &str, channel: i32, dst_node: &str, on: bool) {
     let src = srcs.get(channel.max(0) as usize).or_else(|| srcs.first());
     match (src, dsts.is_empty()) {
         (Some(src), false) => {
-            for dst in dsts {
-                set_link(src, &dst, true);
+            for dst in stereo_pair(&dsts, pan) {
+                set_link(src, dst, true);
             }
         }
         // Repli : lien noeud a noeud si on n'enumere pas les ports.
@@ -108,26 +112,82 @@ fn link_mic_channel(node_name: &str, channel: i32, dst_node: &str, on: bool) {
     }
 }
 
-/// Pointe le VU-metre d'un micro sur le canal que la tranche ENVOIE.
+/// La paire de ports SOURCE a connecter pour capter une vraie stereo, pure et
+/// donc testable sans `pw-link` : `channel` (repli sur le premier port de la
+/// liste) et son voisin `channel + 1` — ou `channel` en double si la source n'a
+/// pas de second port. Utilisee par `panmix::link_stereo_into` pour cabler la
+/// capture de la matrice de positionnement (bouton ST) ; le panoramique
+/// classique (`link_mic_channel`/`stereo_pair`) ne s'en sert pas, il ne choisit
+/// jamais qu'UN port source.
+pub(crate) fn stereo_sources(srcs: &[String], channel: i32) -> Option<(&String, &String)> {
+    let base = channel.max(0) as usize;
+    let gauche = srcs.get(base).or_else(|| srcs.first())?;
+    let droite = srcs.get(base + 1).unwrap_or(gauche);
+    Some((gauche, droite))
+}
+
+/// Au plus les DEUX premiers ports d'une destination, filtres par le panoramique :
+/// `pan` < 0 = gauche seule, > 0 = droite seule, 0 = les deux (centre, comportement
+/// historique). "Centrer" ou "panoramiquer" un canal source unique se joue donc sur
+/// une paire stereo, jamais sur tous les ports d'un peripherique "pro audio" qui en
+/// expose davantage (AUX0..AUXn, l'iD14 en a douze). Sans cette borne, envoyer un
+/// micro mono directement sur une telle sortie — un cas reel : une tranche source
+/// orpheline gardait ses envois vers l'iD14 — fanait le meme canal sur tous les
+/// AUX, mono et incomplet (le second n'etant jamais cable). Un seul port dispo
+/// (destination deja mono) : le panoramique n'a pas de prise, on le cable quand
+/// meme plutot que de le rendre muet.
+fn stereo_pair(dsts: &[String], pan: i32) -> &[String] {
+    let paire = &dsts[..dsts.len().min(2)];
+    if paire.len() < 2 {
+        return paire;
+    }
+    match pan {
+        p if p < 0 => &paire[..1],
+        p if p > 0 => &paire[1..],
+        _ => paire,
+    }
+}
+
+/// Pointe le VU-metre d'un micro sur le(s) canal(aux) que la tranche ENVOIE.
 ///
 /// Le flux de mesure se connecte au nœud en `AUTOCONNECT` : PipeWire le cable sur
 /// les deux premiers ports et il y reste, si bien qu'un micro sur le canal 3
 /// envoyait `AUX2` pendant que son VU montrait `AUX0`.
 ///
+/// `stereo` : les deux ports du flux de mesure recoivent chacun un canal DISTINCT
+/// (`channel` et son voisin) au lieu du meme canal duplique — sans quoi le VU
+/// d'une tranche en mode stereo (bouton ST) ne montrait jamais que la moitie du
+/// signal, l'autre canal capte restant invisible.
+///
 /// Sans effet tant que le flux n'a pas ses ports : PipeWire ne les a pas encore
 /// negocies, la reconstruction suivante corrigera.
-pub fn meter_channel(node_name: &str, node_id: u32, channel: i32) {
+pub fn meter_channel(node_name: &str, node_id: u32, channel: i32, stereo: bool) {
     let meter = super::engine::meter_node_name(node_id);
     let dsts = node_ports("-i", &meter);
     if dsts.is_empty() {
         return;
     }
     let srcs = node_ports("-o", node_name);
+
+    if stereo {
+        let Some((gauche, droite)) = stereo_sources(&srcs, channel) else { return };
+        let Some(d0) = dsts.first() else { return };
+        // Deja au bon endroit : refaire les liens ferait clignoter le VU a
+        // chaque reconstruction.
+        if links_from(gauche, &meter) + links_from(droite, &meter) == dsts.len().min(2) {
+            return;
+        }
+        set_link(node_name, &meter, false);
+        set_link(gauche, d0, true);
+        if let Some(d1) = dsts.get(1) {
+            set_link(droite, d1, true);
+        }
+        return;
+    }
+
     let Some(src) = srcs.get(channel.max(0) as usize).or_else(|| srcs.first()) else {
         return;
     };
-    // Deja au bon endroit : refaire les liens ferait clignoter le VU a chaque
-    // reconstruction.
     let deja: Vec<String> = dsts.iter().map(|d| format!("{src} -> {d}")).collect();
     if links_from(src, &meter) == deja.len() && !deja.is_empty() {
         return;
@@ -162,8 +222,9 @@ fn count_links(listing: &str, src_port: &str, dst_node: &str) -> usize {
 }
 
 /// Comme `link_mic_channel` sans selection de canal : le filter-chain n'a qu'un
-/// port de sortie, le canal ayant ete choisi a la capture.
-pub fn route_fx_mono(fx_node: &str, dst_node: &str, on: bool) {
+/// port de sortie, le canal ayant ete choisi a la capture. Le panoramique, lui,
+/// reste pertinent : c'est la destination qui decide, pas la source.
+pub fn route_fx_mono(fx_node: &str, dst_node: &str, pan: i32, on: bool) {
     if !on {
         set_link(fx_node, dst_node, false);
         return;
@@ -171,7 +232,7 @@ pub fn route_fx_mono(fx_node: &str, dst_node: &str, on: bool) {
     let srcs = node_ports("-o", fx_node);
     let dsts = node_ports("-i", dst_node);
     if let Some(src) = srcs.first() {
-        for dst in &dsts {
+        for dst in stereo_pair(&dsts, pan) {
             set_link(src, dst, true);
         }
     }
@@ -211,6 +272,25 @@ pub(crate) fn parse_graph_links(text: &str) -> HashSet<(String, String)> {
 fn node_of(port_id: &str) -> Option<String> {
     let (node, _port) = port_id.rsplit_once(':')?;
     (!node.is_empty()).then(|| node.to_string())
+}
+
+/// L'id courant d'un noeud, par son `node.name`. Les ids changent a chaque
+/// (re)creation : pas de cache possible. Partage par `fx::control` et `panmix`,
+/// les deux pilotant un filter-chain vivant via `pw-cli set-param`/`enum-params`.
+pub(crate) fn find_node_id(name: &str) -> Option<u32> {
+    let out = Command::new("pw-dump").output().ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    v.as_array()?.iter().find_map(|o| {
+        if o.get("type")?.as_str()? != "PipeWire:Interface:Node" {
+            return None;
+        }
+        let props = o.get("info")?.get("props")?;
+        if props.get("node.name")?.as_str()? == name {
+            o.get("id")?.as_u64().map(|x| x as u32)
+        } else {
+            None
+        }
+    })
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ use crate::app::App;
 use crate::audio;
 use crate::config;
 use crate::fx;
+use crate::panmix;
 use crate::profile::{self, AppRoute, Profile};
 use crate::routing;
 
@@ -55,11 +56,16 @@ impl App {
         // profil IMPORTE qui en demande, et le service n'est relance qu'une fois.
         let mut pose = false;
         for s in &p.strips {
-            let voulu = s.gate.is_some_and(|g| g.enabled) || s.comp.is_some_and(|c| c.enabled);
+            let voulu = s.gate.is_some_and(|g| g.enabled)
+                || s.comp.is_some_and(|c| c.enabled)
+                || s.eq.is_some_and(|e| e.enabled);
             // `create_conf` sait aussi METTRE A NIVEAU : une chaine anterieure au
             // compresseur n'a que le gate, il faut la reecrire.
             if voulu && (!fx::is_created(&s.node) || fx::needs_upgrade(&s.node)) {
                 pose |= fx::create_conf(&s.node);
+            }
+            if s.stereo && !panmix::is_created(&s.node) {
+                pose |= panmix::create_conf(&s.node);
             }
         }
         if pose {
@@ -158,10 +164,25 @@ impl App {
                     .mic_channels
                     .borrow_mut()
                     .insert(s.node.clone(), s.channel);
+                self.state.mic_pans.borrow_mut().insert(s.node.clone(), s.pan);
                 self.apply_gate_of(s);
+                self.apply_stereo_of(s);
             }
 
-            self.apply_sends(s, &links, &slots);
+            // Un noeud sans emplacement (IN 1..3, A1..A5 ou micro) n'a pas de tranche
+            // a l'ecran : lui reappliquer ses envois les rendrait actifs sans le
+            // moindre bouton pour les couper. Meme regle que celle qui decide si la
+            // tranche apparait dans la rangee (`shows_in_rack`).
+            if super::super::models::shows_in_rack(
+                &s.node,
+                s.is_source,
+                slots.is_bus(&s.node),
+                &slots.outputs,
+                &slots.mics,
+                &slots.inputs,
+            ) {
+                self.apply_sends(s, &links, &slots);
+            }
         }
 
         self.apply_app_routes(&p.apps);
@@ -195,13 +216,13 @@ impl App {
         for (i, dst) in slots.outputs.iter().enumerate() {
             let on = s.outputs.get(i).copied().unwrap_or(false);
             if on != actuel.output(i) {
-                routing::send_to_output(&s.node, s.is_source, s.channel, dst, on);
+                routing::send_to_output(&s.node, s.is_source, s.channel, s.pan, dst, on);
             }
         }
         for (i, dst) in slots.mics.iter().enumerate() {
             let on = s.mics.get(i).copied().unwrap_or(false);
             if on != actuel.mic(i) {
-                routing::send_to_mic(&s.node, s.is_source, s.channel, dst, on);
+                routing::send_to_mic(&s.node, s.is_source, s.channel, s.pan, dst, on);
             }
         }
     }
@@ -212,7 +233,7 @@ impl App {
     /// recree bien `fx.<micro>`, mais son entree n'est reliee a rien. Le micro passe
     /// alors pour « gate actif » tout en etant parfaitement muet.
     fn apply_gate_of(&self, s: &profile::Strip) {
-        if s.gate.is_none() && s.comp.is_none() {
+        if s.gate.is_none() && s.comp.is_none() && s.eq.is_none() {
             return;
         }
         if let Some(g) = s.gate {
@@ -221,6 +242,9 @@ impl App {
         if let Some(c) = s.comp {
             self.state.comp_params.borrow_mut().insert(s.node.clone(), c);
         }
+        if let Some(e) = s.eq {
+            self.state.eq_params.borrow_mut().insert(s.node.clone(), e);
+        }
         if !fx::is_created(&s.node) {
             return;
         }
@@ -228,10 +252,29 @@ impl App {
             fx::set_gate(&s.node, &g);
         }
         // Toujours, meme sans reglage conserve : un profil anterieur au compresseur
-        // n'en a pas, et le nœud tournerait avec les defauts du PLUGIN. Un
-        // compresseur neutre garantit que l'ajouter ne change le son de personne.
+        // (ou a l'EQ) n'en a pas, et le nœud tournerait avec les defauts du PLUGIN.
+        // Un compresseur/EQ neutre garantit que l'ajouter ne change le son de
+        // personne.
         fx::set_comp(&s.node, &s.comp.unwrap_or_default());
+        fx::set_eq(&s.node, &s.eq.unwrap_or_default());
         fx::relink_mic_channel(&s.node, s.channel);
+    }
+
+    /// Le pendant de `apply_gate_of` pour la matrice de positionnement stereo
+    /// (bouton ST) — meme raison de recabler la capture a chaque application.
+    fn apply_stereo_of(&self, s: &profile::Strip) {
+        if !s.stereo {
+            return;
+        }
+        self.state
+            .mic_positions
+            .borrow_mut()
+            .insert(s.node.clone(), (s.pos_l, s.pos_r));
+        if !panmix::is_created(&s.node) {
+            return;
+        }
+        panmix::relink_channel(&s.node, s.channel);
+        panmix::set_positions(&s.node, s.pos_l, s.pos_r);
     }
 
     /// Seulement celles qui jouent : WirePlumber memorise deja le choix d'une

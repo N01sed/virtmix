@@ -35,3 +35,53 @@ fn ce_qui_est_ecrit_tient_toujours_dans_les_bornes() {
     // A 192 kHz, seul le coupe-bas est remonte au minimum possible.
     assert_eq!(clamp_key(&d, 192_000), (134.4, d.hf_hz));
 }
+
+#[test]
+fn le_tilt_bouge_grave_et_aigu_en_miroir_avec_des_portees_differentes() {
+    // X = tilt : hi et lo s'ecartent en sens oppose, mid n'en sait rien. Portees
+    // ASYMETRIQUES (cf. doc de `TILT_BOOST_DB`) : a +1, le HI (boost) plafonne au
+    // maximum du plugin, le LO (coupe) va bien plus loin — jamais la meme valeur.
+    let (lo, mid, hi) = pad_to_gains(EqPad { tilt: 1.0, presence: 0.0 });
+    assert_eq!(hi, TILT_BOOST_DB);
+    assert_eq!(lo, -TILT_CUT_DB);
+    assert_eq!(mid, 0.0);
+}
+
+#[test]
+fn le_plein_pad_boost_n_a_pas_de_zone_morte() {
+    // LE bug signale : une portee symetrique a +12 dB, ecretee a la borne reelle du
+    // plugin (+6 dB), laissait la moitie de la course du pad sans aucun effet
+    // supplementaire. Le boost doit donc changer sur TOUTE la course, jusqu'a EQ_GAIN_MAX.
+    let (_, _, mi_course) = pad_to_gains(EqPad { tilt: 0.5, presence: 0.0 });
+    let (_, _, bord) = pad_to_gains(EqPad { tilt: 1.0, presence: 0.0 });
+    assert!(mi_course < bord, "{mi_course} devrait etre strictement sous {bord}");
+    assert_eq!(bord, EQ_GAIN_MAX);
+}
+
+#[test]
+fn la_presence_ne_bouge_que_le_medium() {
+    let (lo, mid, hi) = pad_to_gains(EqPad { tilt: 0.0, presence: -1.0 });
+    assert_eq!(mid, -PRESENCE_CUT_DB);
+    assert_eq!(lo, 0.0);
+    assert_eq!(hi, 0.0);
+}
+
+#[test]
+fn le_pad_fait_l_aller_retour_avec_les_gains() {
+    // C'est la promesse du plan : le pad est une VUE, jamais stockee — reconvertir
+    // ses gains doit redonner le meme point.
+    let avant = EqPad { tilt: 0.5, presence: -0.25 };
+    let (lo, mid, hi) = pad_to_gains(avant);
+    let apres = gains_to_pad(lo, mid, hi);
+    assert!((apres.tilt - avant.tilt).abs() < 0.001, "{apres:?}");
+    assert!((apres.presence - avant.presence).abs() < 0.001, "{apres:?}");
+}
+
+#[test]
+fn des_gains_hors_pad_retombent_sur_leur_moyenne() {
+    // Un profil retouche a la main peut regler lo/hi independamment du pad, ou au
+    // dela des bornes utiles du pad — gains_to_pad n'a alors qu'une approximation
+    // a rendre, jamais paniquer ni sortir de [-1, 1].
+    let p = gains_to_pad(-TILT_CUT_DB, 0.0, TILT_BOOST_DB * 3.0);
+    assert!((-1.0..=1.0).contains(&p.tilt), "{p:?}");
+}

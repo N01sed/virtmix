@@ -1,6 +1,6 @@
 [package]
 name = "virtmix"
-version = "1.2.3"
+version = "1.3.0"
 edition = "2021"
 description = "Table de mixage virtuelle modulaire pour PipeWire (style VoiceMeeter)"
 license = "MIT"
@@ -16,6 +16,53 @@ pipewire = "0.8"
 
 [build-dependencies]
 slint-build = "1.8"
+
+# Le paquet Debian. Il n'est construit que par le workflow de release, dans un
+# conteneur `debian:12` : la glibc de la machine de compilation est le plancher de
+# compatibilite du binaire, et bookworm remonte vers trixie et Ubuntu 24.04 quand
+# l'inverse est faux.
+#
+# `$auto` fait tourner `dpkg-shlibdeps` sur le binaire : libc, fontconfig, freetype
+# et libpipewire en sortent seuls, avec les bonnes versions minimales. Le reste est
+# liste a la main, et pour deux raisons distinctes.
+#
+# Les OUTILS (`pipewire-bin`, `pulseaudio-utils`, `wireplumber`) sont appeles a
+# l'execution : aucune analyse de liens ne peut les deviner.
+#
+# Les BIBLIOTHEQUES X11/Wayland/GL, elles, sont ouvertes par `dlopen` — winit
+# essaie Wayland puis retombe sur X11, et charge donc les deux piles a la demande.
+# `ldd` ne les montre pas, `dpkg-shlibdeps` ne peut pas les trouver, et sans elles
+# VirtMix s'arrete au demarrage sur un echec de dlopen qui ne nomme aucun paquet.
+# La liste vient des chaines du binaire (`strings -a`), pas d'une supposition.
+#
+# `swh-plugins` est en Recommends et pas en Depends : sans lui le bouton FX est
+# grise, tout le reste fonctionne. Un Depends forcerait l'installation d'une chaine
+# LADSPA a qui ne veut que le mixeur.
+[package.metadata.deb]
+section = "sound"
+priority = "optional"
+maintainer = "VirtMix"
+depends = """\
+$auto, pipewire, wireplumber, pipewire-bin, pulseaudio-utils, \
+libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, \
+libegl1, libgl1, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrender1"""
+recommends = "swh-plugins"
+extended-description = """\
+Une tranche par entree declaree, des envois independants vers cinq sorties, et un \
+micro virtuel que les applications voient comme une entree normale. VirtMix ne \
+remplace pas PipeWire : il le pilote."""
+assets = [
+    ["target/release/virtmix", "usr/bin/", "755"],
+    # Genere par assets/paquet.sh : le .desktop du depot est un gabarit a @BIN@.
+    ["target/paquet/virtmix.desktop", "usr/share/applications/virtmix.desktop", "644"],
+    ["assets/icon-32.png", "usr/share/icons/hicolor/32x32/apps/virtmix.png", "644"],
+    ["assets/icon-48.png", "usr/share/icons/hicolor/48x48/apps/virtmix.png", "644"],
+    ["assets/icon-64.png", "usr/share/icons/hicolor/64x64/apps/virtmix.png", "644"],
+    ["assets/icon-128.png", "usr/share/icons/hicolor/128x128/apps/virtmix.png", "644"],
+    ["assets/icon.png", "usr/share/icons/hicolor/256x256/apps/virtmix.png", "644"],
+    ["assets/icon.svg", "usr/share/icons/hicolor/scalable/apps/virtmix.svg", "644"],
+    ["README.md", "usr/share/doc/virtmix/README.md", "644"],
+]
 
 [profile.dev]
 opt-level = 1

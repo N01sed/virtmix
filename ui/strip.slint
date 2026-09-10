@@ -14,12 +14,15 @@
 //                       soi-meme n'a pas de sens
 
 import { Palette, Type, StripMetrics } from "theme.slint";
-import { Btn, Meter, Fader, SendCell } from "widgets.slint";
+import { Btn, Meter, Fader, SendCell, HSlider } from "widgets.slint";
 import { Strip, OutputSlot, MicSlot } from "types.slint";
 
 export component StripView inherits Rectangle {
     in property <Strip> strip;
     in property <float> level;
+    // Canal droit, affiche a cote de `level` seulement en mode stereo (bouton
+    // ST) — egal a `level` sinon, donc inutile a montrer separement.
+    in property <float> level-r;
     // Les emplacements de sortie, dans le meme ordre que `strip.routed-to-outputs`.
     in property <[OutputSlot]> output-slots;
     // Les emplacements de micro virtuel, dans le meme ordre que
@@ -29,13 +32,20 @@ export component StripView inherits Rectangle {
     // `preflight`). Le bouton reste montre — c'est une fonction de l'appli — mais
     // il ne s'ouvre pas sur un drawer dont aucun reglage ne s'appliquerait.
     in property <bool> fx-available: true;
+    // false = `pw-record` absent (cf. `preflight`) : le bouton reste visible mais
+    // inerte, meme regle que `fx-available` pour le gate.
+    in property <bool> recording-available: true;
 
     callback volume-changed(float);
     callback mute-toggled(bool);
     callback route-to-output(int, bool);  // (emplacement, allume ?)
     callback send-to-mic(int, bool);      // (emplacement B, allume ?)
     callback set-mic-channel(int);
+    callback set-mic-pan(int);
+    callback set-mic-stereo(bool);
+    callback set-mic-pos(float, float);
     callback open-gate();
+    callback record-toggled(bool);
 
     // Une tranche absente garde tout ce qu'on lui a regle, mais ne se manipule plus :
     // il n'y a rien au bout.
@@ -58,13 +68,14 @@ export component StripView inherits Rectangle {
     // Il n'y a plus de nature « DEVICE » : un sink materiel qu'aucun emplacement
     // A1..A5 ne reclame n'a plus de tranche du tout (cf. `shows_in_rack`). Une
     // tranche de sortie porte donc TOUJOURS une lettre.
+    // Pas de nature « APP » : une application ne pose jamais sa propre tranche, elle
+    // passe par un bus (Bus Mapper) — `strip_kind` cote Rust ne produit donc jamais
+    // ce cas.
     property <color> type-color: !root.live ? #444444
         : strip.kind == 0 ? Palette.green
-        : strip.kind == 1 ? Palette.text-dim
         : strip.kind == 2 ? Palette.amber
         : Palette.cyan;
     property <string> type-label: strip.kind == 0 ? "HW INPUT"
-        : strip.kind == 1 ? "APP"
         : strip.kind == 2 ? "BUS"
         : strip.kind == 4 ? "VIRTUAL MIC"
         : "OUTPUT " + root.output-slots[strip.output-self].label;
@@ -128,46 +139,117 @@ export component StripView inherits Rectangle {
             }
         }
 
-        // ---- Canal du micro ----
+        // ---- Canal du micro + panoramique ----
         // Hauteur reservee meme sans selecteur : c'est ce qui aligne tous les faders
         // de la rangee. Une tranche sans canal montre une bande vide, pas un trou.
+        // Deux lignes desormais : le canal source (seulement s'il y a un choix a
+        // faire) et le panoramique DUR sur les destinations stereo (toute source,
+        // meme mono — c'est la destination qui a deux cotes, pas la source).
         Rectangle {
-            height: 34px;
+            height: 54px;
             Rectangle {
                 y: parent.height - 1px;
                 width: parent.width;
                 height: 1px;
                 background: Palette.hairline;
             }
-            if strip.is-source && strip.mic-channels > 1: HorizontalLayout {
+            VerticalLayout {
                 alignment: center;
-                spacing: 5px;
-                Text {
-                    text: "◂";
-                    color: Palette.text-hint;
-                    font-size: Type.body;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                    TouchArea {
-                        clicked => { root.set-mic-channel(clamp(strip.mic-channel - 1, 0, strip.mic-channels - 1)); }
+                spacing: 4px;
+                if strip.is-source && strip.mic-channels > 1: HorizontalLayout {
+                    alignment: center;
+                    spacing: 5px;
+                    Text {
+                        text: "◂";
+                        color: Palette.text-hint;
+                        font-size: Type.body;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        TouchArea {
+                            clicked => { root.set-mic-channel(clamp(strip.mic-channel - 1, 0, strip.mic-channels - 1)); }
+                        }
+                    }
+                    Text {
+                        text: "CH " + (strip.mic-channel + 1);
+                        color: Palette.text-strong;
+                        font-size: Type.body;
+                        font-weight: 600;
+                        letter-spacing: Type.body-ls;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "▸";
+                        color: Palette.text-hint;
+                        font-size: Type.body;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        TouchArea {
+                            clicked => { root.set-mic-channel(clamp(strip.mic-channel + 1, 0, strip.mic-channels - 1)); }
+                        }
                     }
                 }
-                Text {
-                    text: "CH " + (strip.mic-channel + 1);
-                    color: Palette.text-strong;
-                    font-size: Type.body;
-                    font-weight: 600;
-                    letter-spacing: Type.body-ls;
-                    vertical-alignment: center;
-                }
-                Text {
-                    text: "▸";
-                    color: Palette.text-hint;
-                    font-size: Type.body;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                    TouchArea {
-                        clicked => { root.set-mic-channel(clamp(strip.mic-channel + 1, 0, strip.mic-channels - 1)); }
+                // Panoramique (L/C/R) OU deux curseurs de position continue en
+                // mode stereo, jamais les deux : une vraie paire stereo n'a pas
+                // de panoramique, chaque canal capte se place lui-meme. Le
+                // bouton ST reste toujours visible pour pouvoir revenir en
+                // arriere, desactive tant qu'un effet tourne (chaine mono).
+                if strip.is-source: HorizontalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    if !strip.mic-stereo: HorizontalLayout {
+                        spacing: 8px;
+                        for label[i] in ["L", "C", "R"]: Text {
+                            text: label;
+                            color: strip.mic-pan == i - 1 ? Palette.cyan : Palette.text-hint;
+                            font-size: Type.body;
+                            font-weight: 700;
+                            letter-spacing: Type.body-ls;
+                            vertical-alignment: center;
+                            TouchArea {
+                                clicked => { root.set-mic-pan(i - 1); }
+                            }
+                        }
+                    }
+                    // Un curseur par canal CAPTE (pas par canal de sortie) : le
+                    // gauche et le droit se placent chacun independamment dans
+                    // le champ stereo d'une destination, -1 (gauche) a +1
+                    // (droite). Cf. `panmix::set_positions`.
+                    if strip.mic-stereo: HorizontalLayout {
+                        spacing: 4px;
+                        HSlider {
+                            width: 50px;
+                            accent: Palette.amber;
+                            minimum: -1;
+                            maximum: 1;
+                            enabled: root.live;
+                            value: strip.mic-pos-l;
+                            changed(v) => { root.set-mic-pos(v, strip.mic-pos-r); }
+                        }
+                        HSlider {
+                            width: 50px;
+                            accent: Palette.amber;
+                            minimum: -1;
+                            maximum: 1;
+                            enabled: root.live;
+                            value: strip.mic-pos-r;
+                            changed(v) => { root.set-mic-pos(strip.mic-pos-l, v); }
+                        }
+                    }
+                    // Sans objet sur une source a un seul port : elle n'a rien a
+                    // apparier. Reste visible si deja actif (profil importe d'une
+                    // autre machine) pour pouvoir le desactiver.
+                    if strip.mic-channels > 1 || strip.mic-stereo: Text {
+                        text: "ST";
+                        color: !root.live || strip.fx-active ? Palette.text-off
+                            : strip.mic-stereo ? Palette.amber : Palette.text-hint;
+                        font-size: Type.body;
+                        font-weight: 700;
+                        letter-spacing: Type.body-ls;
+                        vertical-alignment: center;
+                        TouchArea {
+                            enabled: root.live && !strip.fx-active;
+                            clicked => { root.set-mic-stereo(!strip.mic-stereo); }
+                        }
                     }
                 }
             }
@@ -198,6 +280,14 @@ export component StripView inherits Rectangle {
                     //           en inventer une cinquieme pour « bout de chaine »
                     //           affaiblirait le sens des autres. Le neutre dit assez
                     //           que rien ne part de la.
+                    accent: strip.kind == 4 ? Palette.cyan : Palette.green;
+                }
+                // Canal droit, seulement en mode stereo (bouton ST) : sinon
+                // `level-r` vaut `level`, un second rail identique ne dirait
+                // rien de plus et volerait de la place au fader.
+                if strip.mic-stereo: Meter {
+                    level: root.level-r;
+                    lit: root.live && !strip.muted;
                     accent: strip.kind == 4 ? Palette.cyan : Palette.green;
                 }
                 Fader {
@@ -234,14 +324,33 @@ export component StripView inherits Rectangle {
                 padding-right: 9px;
                 spacing: 4px;
 
-                Btn {
-                    label: strip.muted ? "MUTED" : "MUTE";
-                    active: strip.muted;
-                    accent: Palette.red;
-                    enabled: root.live;
-                    font-size: Type.label-sm;
-                    letter-spacing: Type.label-sm-ls;
-                    clicked => { root.mute-toggled(!strip.muted); }
+                HorizontalLayout {
+                    spacing: 4px;
+                    Btn {
+                        horizontal-stretch: 1;
+                        label: strip.muted ? "MUTED" : "MUTE";
+                        active: strip.muted;
+                        accent: Palette.red;
+                        enabled: root.live;
+                        font-size: Type.label-sm;
+                        letter-spacing: Type.label-sm-ls;
+                        clicked => { root.mute-toggled(!strip.muted); }
+                    }
+                    // Sur TOUTE tranche, y compris les sorties : enregistrer ce
+                    // qui part vers le materiel a autant de sens que d'enregistrer
+                    // une entree. Meme point de capture que le VU-metre juste
+                    // au-dessus — ce qu'on enregistre est donc ce qu'on voit deja
+                    // bouger, pas une surprise.
+                    Btn {
+                        horizontal-stretch: 1;
+                        label: strip.recording ? "REC ●" : "REC";
+                        active: strip.recording;
+                        accent: Palette.red;
+                        enabled: root.live && root.recording-available;
+                        font-size: Type.label-sm;
+                        letter-spacing: Type.label-sm-ls;
+                        clicked => { root.record-toggled(!strip.recording); }
+                    }
                 }
 
                 // La chaine d'effets, sur les entrees seulement : elle traite ce qui
@@ -249,10 +358,13 @@ export component StripView inherits Rectangle {
                 // sur les autres tranches.
                 if !strip.is-source: Rectangle { height: 28px; }
                 if strip.is-source: Btn {
-                    label: strip.fx-active ? "FX ● ON" : "FX OFF";
+                    // La chaine gate/comp/eq est mono : incompatible avec une
+                    // vraie paire stereo captee (bouton ST). Mutuelle exclusion
+                    // avec le garde du bouton ST cote Rust/`open-gate`.
+                    label: strip.mic-stereo ? "FX N/A" : strip.fx-active ? "FX ● ON" : "FX OFF";
                     active: strip.fx-active;
                     accent: Palette.cyan;
-                    enabled: root.fx-available && root.live;
+                    enabled: root.fx-available && root.live && !strip.mic-stereo;
                     font-size: Type.label-sm;
                     letter-spacing: Type.label-sm-ls;
                     clicked => { root.open-gate(); }
